@@ -61,8 +61,6 @@ select, input:not([type=range], [type=file]) { min-height: var(--tap); padding: 
 .hint { color: var(--muted); font-size: 11px; }
 .hint:empty { display: none; }
 .split { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
-.primary { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 40px; border-radius: 10px; background: var(--brand); color: var(--accent-ink); font-weight: 650; }
-.primary:hover:not(:disabled) { filter: brightness(1.08); }
 
 .seg { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--raised); }
 .seg button { flex: 1; min-height: calc(var(--tap) - 4px); padding: 0 10px; border-radius: 7px; color: var(--muted); font-size: 12px; white-space: nowrap; }
@@ -211,13 +209,10 @@ select, input:not([type=range], [type=file]) { min-height: var(--tap); padding: 
 .style-versatiles-gray-dark { --map-land: #272727; --map-block: #292929; --map-park: #303030; --map-water: #000; --map-road: #424242; --map-highway: #3a3a3a; --map-casing: #383838; }
 .style-versatiles-toner { --map-land: rgb(255,255,255); --map-block: rgb(255,252,250); --map-park: rgb(224,240,213); --map-water: rgb(216,231,247); --map-road: rgb(255,255,255); --map-highway: rgb(242,181,97); --map-casing: rgb(197,127,60); }
 
-/* ── Stage: messages, the empty state and Place history share the free map area ── */
+/* ── Stage: messages and Place history share the free map area ── */
 .toasts { grid-area: stage; z-index: 6; place-self: start center; display: grid; justify-items: center; gap: 6px; }
 .toasts p { max-width: 46ch; padding: 9px 14px; border: 1px solid var(--accent-line); border-radius: 10px; background: #18201af5; box-shadow: 0 6px 30px #0006; font-size: 12px; }
 .toasts .error { border-color: #976c5a; background: #3c2424f5; color: #ffdcc9; }
-.empty { grid-area: stage; place-self: center; display: grid; justify-items: center; gap: 10px; width: min(100%, 320px); padding: 22px; text-align: center; }
-.empty h2 { font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
-.empty p { color: var(--muted); }
 #drop-overlay { position: absolute; inset: var(--gap); z-index: 9; display: grid; place-content: center; justify-items: center; gap: 10px; border: 2px dashed var(--accent); border-radius: 18px; background: #0d140fee; text-align: center; pointer-events: none; }
 #drop-overlay .icon { width: 48px; height: 48px; color: var(--accent); }
 #drop-overlay strong { font-size: 20px; }

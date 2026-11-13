@@ -69,13 +69,12 @@ function mapError(message = '') {
 }
 function setBusy(busy) {
   state.importing = busy;
-  for (const id of ['import', 'sample', 'empty-import', 'empty-sample', 'history-file']) $(id).disabled = busy;
+  for (const id of ['import', 'sample', 'history-file']) $(id).disabled = busy;
   $('draw-area').disabled = busy || !state.report;
   $('app').setAttribute('aria-busy', String(busy));
 }
 function setLoaded(loaded) {
   for (const id of ['stats', 'timeline', 'fit', 'draw-area']) $(id).hidden = !loaded;
-  $('empty-state').hidden = loaded;
   $('clear').disabled = $('draw-area').disabled = !loaded;
 }
 function toggleSettings(open = $('settings').hidden) {
@@ -612,8 +611,8 @@ function bindSettings() {
   $('help').onclick = () => $('guide').showModal();
   $('close-guide').onclick = () => $('guide').close();
   $('guide').onclick = event => { if (event.target === $('guide')) $('guide').close(); };
-  $('import').onclick = $('empty-import').onclick = () => $('history-file').click();
-  $('sample').onclick = $('empty-sample').onclick = loadSample;
+  $('import').onclick = () => $('history-file').click();
+  $('sample').onclick = loadSample;
   $('clear').onclick = clearHistory;
   $('fit').onclick = fitHistory;
   $('history-file').onchange = ({target}) => {

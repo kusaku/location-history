@@ -28,7 +28,7 @@ test('track quality migrates the old toggle, persists its allowance and rejects 
 
 test('display, map and filter preferences survive a storage round trip', () => {
   const storage = memoryStorage();
-  const input = {...loadSettings(maps, storage), basemap: 'google-satellite', mode: 'hex', hourStart: 8, hourEnd: 19, accuracy: 500, period: '1', periodDay: null, dateRange: [4 * DAY, 5 * DAY - 1]};
+  const input = {...loadSettings(maps, storage), basemap: 'google-satellite', mode: 'hex', hourStart: 8, hourEnd: 19, accuracy: 500, period: '1', periodDay: null, dateRange: [4 * DAY, 5 * DAY - 1], timelineCollapsed: true};
   input.views.heat = {metric: 'time', palette: 'spectral', radius: 39, intensity: 1.7, opacity: .65};
   input.views.hex = {metric: 'days', palette: 'ocean', radius: 2, intensity: 2, opacity: .5};
   input.views.points.radius = 32;
@@ -46,7 +46,7 @@ test('storage excludes imported history, map position, credentials and unknown f
 });
 
 test('invalid and obsolete values fall back independently without losing valid preferences', () => {
-  const storage = memoryStorage(JSON.stringify({basemap: 'removed-provider', mode: 'unknown', metric: 'days', palette: '__proto__', radius: 1e9, intensity: '2', opacity: .64, accuracy: -25, period: '999', dateRange: [0, 4], hourStart: 23, hourEnd: 2}));
+  const storage = memoryStorage(JSON.stringify({basemap: 'removed-provider', mode: 'unknown', metric: 'days', palette: '__proto__', radius: 1e9, intensity: '2', opacity: .64, accuracy: -25, period: '999', dateRange: [0, 4], hourStart: 23, hourEnd: 2, timelineCollapsed: 'true'}));
   const expected = loadSettings(maps, memoryStorage());
   for (const view of Object.values(expected.views)) view.metric = 'days';
   assert.deepEqual(loadSettings(maps, storage), expected);

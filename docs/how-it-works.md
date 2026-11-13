@@ -17,6 +17,10 @@ docs/        This document
 
 No framework or bundler is needed. MapLibre GL JS supplies the renderer.
 
+## Interface
+
+The map fills the window. The top bar (which unfolds into the settings), Place history and the collapsible date window share one CSS grid above it. On wide desktops, the collapsed date window sits beside Place history; expanded, it spans the bottom below it. Below 760 px the grid collapses to one column, so desktop and phone share all markup and code. `js/dom.mjs` holds the few helpers the interface is built from (element builder, segmented controls, tabs). Text uses the system font, so no font files are requested.
+
 ## Import
 
 Supported inputs:

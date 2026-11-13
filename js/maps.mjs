@@ -204,6 +204,8 @@ export const PALETTES = {
   ember: {name: 'Ember', colors: ['#35266f', '#7546be', '#c65ea3', '#f18a76', '#ffc37e', '#fff1b0']},
   ocean: {name: 'Ocean', colors: ['#182a74', '#1761ab', '#1aa6b2', '#47d7bb', '#a3f1b5', '#f0ffce']},
   spectral: {name: 'Spectrum', colors: ['#4155b4', '#21a6cc', '#75d2a5', '#f6e683', '#f89b54', '#d94448']},
+  viridis: {name: 'Viridis', colors: ['#440154', '#414487', '#2a788e', '#22a884', '#7ad151', '#fde725']},
+  lava: {name: 'Lava', colors: ['#3b0f0f', '#8c1d18', '#d4421c', '#f58a1f', '#ffcf4a', '#fff6c9']},
 };
 
 // A single selected measurement, computed on demand rather than for every fix.
@@ -228,19 +230,20 @@ function colourExpression(palette, input, transparent = false) {
   return ['interpolate', ['linear'], input, ...stops];
 }
 
-// Fit cached selection bounds, reserving only the full-width overlays. A place
-// panel floats in one corner and must not shrink the entire usable map.
-export function fitHistoryBounds(map, bounds, {heading, timeline, controls}, reducedMotion = false) {
+// Reserve the open settings column and edge overlays. Place history floats in
+// one corner and must not shrink the entire usable map.
+export function fitHistoryBounds(map, bounds, {heading, sidebar, timeline, controls}, reducedMotion = false) {
   if (!bounds) return;
   const frame = map.getContainer().getBoundingClientRect();
   if (!frame.width || !frame.height) return;
   const top = heading.getBoundingClientRect(), bottom = timeline.getBoundingClientRect(), right = controls.getBoundingClientRect();
   const padding = {
-    top: Math.min(Math.max(24, top.bottom - frame.top + 12), frame.height * .25),
+    top: sidebar ? 24 : Math.min(Math.max(24, top.bottom - frame.top + 12), frame.height * .25),
     bottom: Math.min(Math.max(24, frame.bottom - bottom.top + 12), frame.height * .5),
     left: Math.min(Math.max(24, top.left - frame.left + 12), frame.width * .25),
     right: Math.min(Math.max(24, frame.right - right.left + 12), frame.width * .25),
   };
+  if (sidebar) padding.left = Math.max(padding.left, sidebar.getBoundingClientRect().right - frame.left + 12);
   map.fitBounds(bounds, {padding, maxZoom: map.getMaxZoom(), bearing: 0, pitch: 0, roll: 0, linear: true, duration: reducedMotion ? 0 : 500});
 }
 

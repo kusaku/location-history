@@ -1,710 +1,382 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="View Google Timeline location history with heatmaps, density cells, points, journeys, and date filters. Files are processed in your browser.">
-    <meta name="theme-color" content="#111713">
-    <meta name="referrer" content="strict-origin-when-cross-origin">
-    <title>
-      Location History
-    </title>
-    <link rel="canonical" href="https://kusaku.su/location-history/">
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%23111713'/%3E%3Ccircle cx='20' cy='20' r='11' fill='none' stroke='%23d5f476' stroke-width='2'/%3E%3Ccircle cx='20' cy='20' r='4' fill='%23d5f476'/%3E%3C/svg%3E">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400..700&amp;family=Space+Grotesk:wght@400..700&amp;display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.15.0/dist/maplibre-gl.css">
-    <link rel="stylesheet" href="css/styles.css?v=55">
-    <script type="module" src="js/app.mjs?v=82">
-    </script>
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-J8N1Q1GVVB"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', 'G-J8N1Q1GVVB');
-    </script>
-    <script type="text/javascript">
-      (function(m,e,t,r,i,k,a){
-        m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
-        m[i].l=1*new Date();
-        for (var j = 0; j < document.scripts.length; j++) {if (document.scripts[j].src === r) { return; }}
-        k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
-      })(window, document,'script','https://mc.yandex.ru/metrika/tag.js?id=105986243', 'ym');
-      ym(105986243, 'init', {ssr:true, webvisor:true, clickmap:true, accurateTrackBounce:true, trackLinks:true});
-    </script>
-  </head>
-  <body>
-    <a class="skip-link" href="#workspace">
-      Skip to map
-    </a>
-    <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs>
-        <symbol id="i-upload" viewBox="0 0 24 24">
-          <path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/>
-        </symbol>
-        <symbol id="i-heat" viewBox="0 0 24 24">
-          <path d="M12 2C13 6 5 8 5 14a7 7 0 0 0 14 0c0-3-1.5-5.5-4-7 .5 2.5-.5 4-2 5 .5-4 1-7-1-10Z"/>
-          <path d="M12 13c0 1.2-1.5 2.1-1.5 3.5a1.5 1.5 0 0 0 3 0c0-1.4-.7-2.6-1.5-3.5Z"/>
-        </symbol>
-        <symbol id="i-hex" viewBox="0 0 24 24">
-          <path d="m12 2 9 5v10l-9 5-9-5V7Z M3 7l9 5 9-5M12 12v10"/>
-        </symbol>
-        <symbol id="i-points" viewBox="0 0 24 24">
-          <circle cx="6" cy="7" r="2"/>
-          <circle cx="17" cy="5" r="2"/>
-          <circle cx="12" cy="16" r="2"/>
-          <circle cx="20" cy="18" r="1"/>
-          <circle cx="3" cy="18" r="1"/>
-        </symbol>
-        <symbol id="i-route" viewBox="0 0 24 24">
-          <circle cx="5" cy="5" r="2"/>
-          <circle cx="19" cy="19" r="2"/>
-          <path d="M7 5h9a4 4 0 0 1 0 8H8a3 3 0 0 0 0 6h9"/>
-        </symbol>
-        <symbol id="i-fit" viewBox="0 0 24 24">
-          <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>
-          <circle cx="12" cy="12" r="3"/>
-        </symbol>
-        <symbol id="i-area" viewBox="0 0 24 24">
-          <path d="M4 4h16v16H4z" stroke-dasharray="3 3"/><path d="m8 16 1-4 7-7 3 3-7 7-4 1z"/>
-        </symbol>
-        <symbol id="i-lock" viewBox="0 0 24 24">
-          <rect x="5" y="10" width="14" height="11" rx="3"/>
-          <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>
-        </symbol>
-      </defs>
-    </svg>
-    <header class="app-header">
-      <a class="brand" href="./" aria-label="Location History home">
-        <span class="brand-mark" aria-hidden="true">
-          <i>
-          </i>
-        </span>
-        <span>
-          Location
-          <span class="brand-light">
-            history
-          </span>
-        </span>
-      </a>
-      <div class="header-right">
-        <span class="local-badge">
-          <span class="status-dot">
-          </span>
-          On your device
-        </span>
-        <button id="help" class="quiet-button" type="button">
-          Guide
-          <span aria-hidden="true">
-            ↗
-          </span>
-        </button>
-        <a class="author" href="https://kusaku.su/">
-          by kusaku
-        </a>
-      </div>
-    </header>
-    <div class="app-layout ym-hide-content">
-      <aside class="sidebar" aria-label="Map settings" id="settings">
-        <a class="back-to-map" href="#workspace">
-          ↑ Back to map
-        </a>
-        <div class="sidebar-intro">
-          <h1>
-            Map settings
-          </h1>
-        </div>
-        <section class="control-section import-section" aria-labelledby="source-title">
-          <div class="section-heading">
-            <h2 id="source-title">
-              01
-              <span>
-                History
-              </span>
-            </h2>
-            <button id="clear" class="text-button" type="button" disabled>
-              Clear
-            </button>
-          </div>
-          <button id="import" type="button" class="upload-button">
-            <svg class="icon">
-              <use href="#i-upload"/>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="View Google Timeline location history with heatmaps, density cells, points, journeys, and date filters. Files are processed in your browser.">
+  <meta name="theme-color" content="#0d0f0e">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Location History</title>
+  <link rel="canonical" href="https://kusaku.su/location-history/">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%238fe070'/%3E%3Cstop offset='1' stop-color='%233fae52'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='40' height='40' rx='11' fill='url(%23g)'/%3E%3Cg fill='none' stroke='%23071406' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 27c5 3 13 3 18 0M20 23s-7-5.4-7-10.5a7 7 0 0 1 14 0C27 17.6 20 23 20 23Z'/%3E%3Ccircle cx='20' cy='12.5' r='2.5'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.15.0/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="css/styles.css?v=73">
+  <script type="module" src="js/app.mjs?v=90"></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-J8N1Q1GVVB"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-J8N1Q1GVVB');
+  </script>
+  <script>
+    (function(m,e,t,r,i,k,a){
+      m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+      m[i].l=1*new Date();
+      for (var j = 0; j < document.scripts.length; j++) {if (document.scripts[j].src === r) { return; }}
+      k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
+    })(window, document,'script','https://mc.yandex.ru/metrika/tag.js?id=105986243', 'ym');
+    ym(105986243, 'init', {ssr:true, webvisor:true, clickmap:true, accurateTrackBounce:true, trackLinks:true});
+  </script>
+</head>
+<body>
+  <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></symbol>
+    <symbol id="i-heat" viewBox="0 0 24 24"><path d="M12 2C13 6 5 8 5 14a7 7 0 0 0 14 0c0-3-1.5-5.5-4-7 .5 2.5-.5 4-2 5 .5-4 1-7-1-10Z"/><path d="M12 13c0 1.2-1.5 2.1-1.5 3.5a1.5 1.5 0 0 0 3 0c0-1.4-.7-2.6-1.5-3.5Z"/></symbol>
+    <symbol id="i-hex" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5M12 12v10"/></symbol>
+    <symbol id="i-points" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2"/><circle cx="17" cy="5" r="2"/><circle cx="12" cy="16" r="2"/><circle cx="20" cy="18" r="1"/><circle cx="3" cy="18" r="1"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h9a4 4 0 0 1 0 8H8a3 3 0 0 0 0 6h9"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-area" viewBox="0 0 24 24"><path d="M4 4h16v16H4z" stroke-dasharray="3 3"/><path d="m8 16 1-4 7-7 3 3-7 7-4 1z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8m0 3v.01"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+    <symbol id="i-collapse" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 11h16"/></symbol>
+  </svg>
+
+  <main id="app" class="ym-hide-content" aria-label="Location history explorer">
+    <div id="map" aria-label="Interactive location history map"></div>
+
+    <div class="ui">
+      <aside id="panel" class="panel">
+        <header id="bar" class="bar">
+          <a class="brand" href="./" aria-label="Location History home">
+            <svg viewBox="0 0 40 40" aria-hidden="true">
+              <defs><linearGradient id="brand" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8fe070"/><stop offset="1" stop-color="#3fae52"/></linearGradient></defs>
+              <rect width="40" height="40" rx="11" fill="url(#brand)" stroke="none"/>
+              <path d="M11 27c5 3 13 3 18 0M20 23s-7-5.4-7-10.5a7 7 0 0 1 14 0C27 17.6 20 23 20 23Z"/><circle cx="20" cy="12.5" r="2.5"/>
             </svg>
-            <span>
-              Open location history
-              <small>
-                JSON, GeoJSON or .gz · multiple files
-              </small>
-            </span>
-            <span aria-hidden="true">
-              +
-            </span>
-          </button>
-          <input id="history-file" type="file" accept=".json,.geojson,.gz,.gzip,application/json,application/gzip" multiple hidden>
-          <div class="source-row">
-            <span id="source-label">
-              No history loaded
-            </span>
-            <button id="sample" type="button" class="text-button">
-              Load sample
-              <span aria-hidden="true">
-                ↗
-              </span>
+            <h1>Location <span>history</span></h1>
+          </a>
+          <div id="stats" class="stats" aria-label="Filtered history statistics" hidden>
+            <p><b id="stat-records">—</b> locations</p>
+            <p><b id="stat-days">—</b> days</p>
+            <p><b id="stat-distance">—</b> km</p>
+          </div>
+          <button id="settings-toggle" class="icon-button" aria-label="Map settings" aria-controls="settings" aria-expanded="false" title="Map settings"><svg class="icon"><use href="#i-sliders"/></svg></button>
+          <button id="help" class="icon-button" aria-label="Guide" title="Guide"><svg class="icon"><use href="#i-help"/></svg></button>
+        </header>
+        <div id="settings" role="region" aria-label="Map settings" hidden>
+          <section aria-labelledby="source-title">
+            <h3 id="source-title">History <button id="clear" class="link" disabled>Clear</button></h3>
+            <button id="import" class="upload">
+              <svg class="icon"><use href="#i-upload"/></svg>
+              <span><b>Open location history</b><small>JSON, GeoJSON or .gz · multiple files</small></span>
             </button>
-          </div>
-          <p id="import-detail" class="hint">
-          </p>
-        </section>
-        <section class="control-section" aria-labelledby="view-title">
-          <div class="section-heading">
-            <h2 id="view-title">
-              02
-              <span>
-                Visualization
-              </span>
-            </h2>
-          </div>
-          <div id="modes" class="mode-grid" role="group" aria-label="Visualization">
-            <button type="button" data-mode="heat" aria-pressed="true">
-              <svg class="icon">
-                <use href="#i-heat"/>
-              </svg>
-              Heatmap
-            </button>
-            <button type="button" data-mode="hex" aria-pressed="false">
-              <svg class="icon">
-                <use href="#i-hex"/>
-              </svg>
-              Hexagons
-            </button>
-            <button type="button" data-mode="points" aria-pressed="false">
-              <svg class="icon">
-                <use href="#i-points"/>
-              </svg>
-              Points
-            </button>
-            <button type="button" data-mode="route" aria-pressed="false">
-              <svg class="icon">
-                <use href="#i-route"/>
-              </svg>
-              Journeys
-            </button>
-          </div>
-          <p id="mode-description" class="hint">
-            Density of nearby recorded locations.
-          </p>
-          <div id="color-controls" class="color-controls" hidden>
-            <span>Colour by</span>
-            <div id="color-by" class="presets" role="group" aria-label="Colour points or journeys by">
-              <button type="button" data-color-by="time" aria-pressed="true">Time</button>
-              <button type="button" data-color-by="speed" aria-pressed="false">Speed</button>
-              <button type="button" data-color-by="altitude" aria-pressed="false">Altitude</button>
+            <input id="history-file" type="file" accept=".json,.geojson,.gz,.gzip,application/json,application/gzip" multiple hidden>
+            <p class="split"><span id="source-label">No history loaded</span><button id="sample" class="link">Load sample</button></p>
+            <p id="import-detail" class="hint"></p>
+          </section>
+
+          <section aria-labelledby="view-title">
+            <h3 id="view-title">Visualization</h3>
+            <div id="modes" class="seg tiles" role="group" aria-label="Visualization">
+              <button data-value="heat"><svg class="icon"><use href="#i-heat"/></svg>Heatmap</button>
+              <button data-value="hex"><svg class="icon"><use href="#i-hex"/></svg>Hexagons</button>
+              <button data-value="points"><svg class="icon"><use href="#i-points"/></svg>Points</button>
+              <button data-value="route"><svg class="icon"><use href="#i-route"/></svg>Journeys</button>
             </div>
-          </div>
-          <div id="route-controls" class="color-controls" hidden>
-            <span>Path</span>
-            <div id="route-shape" class="presets" role="group" aria-label="Journey path shape">
-              <button type="button" data-smooth="false" aria-pressed="true">Straight</button>
-              <button type="button" data-smooth="true" aria-pressed="false" title="Smooth the drawing; measurements use original locations.">Smooth</button>
-            </div>
-          </div>
-          <div id="density-controls">
-            <label for="metric">
-              Measure density by
-            </label>
-            <select id="metric">
-              <option value="records">
-                Recorded locations
-              </option>
-              <option value="days">
-                Distinct recorded days
-              </option>
-              <option value="time">
-                Estimated stationary time
-              </option>
-            </select>
-            <p id="metric-note" class="hint">
-              Every recorded location contributes equally.
-            </p>
-          </div>
-          <div class="slider-field" id="radius-field">
-            <div class="label-row">
-              <label for="radius" id="radius-label">
-                Spread
-              </label>
-              <output id="radius-value" for="radius">
-                24 px
-              </output>
-            </div>
-            <input id="radius" type="range" min="8" max="60" value="24" step="1">
-          </div>
-          <div class="slider-field" id="intensity-field">
-            <div class="label-row">
-              <label for="intensity">
-                Intensity
-              </label>
-              <output id="intensity-value" for="intensity">
-                1.0×
-              </output>
-            </div>
-            <input id="intensity" type="range" min="0.2" max="3" value="1" step="0.1">
-          </div>
-          <div id="line-width-field" class="slider-field" hidden>
-            <div class="label-row">
-              <label for="lineWidth">Line thickness</label>
-              <output id="line-width-value" for="lineWidth">1.5 px</output>
-            </div>
-            <input id="lineWidth" type="range" min="0.5" max="10" value="1.5" step="0.5">
-          </div>
-          <div class="slider-field">
-            <div class="label-row">
-              <label for="opacity">
-                Opacity
-              </label>
-              <output id="opacity-value" for="opacity">
-                85%
-              </output>
-            </div>
-            <input id="opacity" type="range" min="10" max="100" value="85" step="5">
-          </div>
-          <div class="label-row palette-label">
-            <span>
-              Colour palette
-            </span>
-            <span id="palette-name">
-              Ember
-            </span>
-          </div>
-          <div id="palettes" class="palettes" role="group" aria-label="Colour palette">
-            <button class="palette ember" data-palette="ember" type="button" aria-label="Ember" aria-pressed="true">
-            </button>
-            <button class="palette ocean" data-palette="ocean" type="button" aria-label="Ocean" aria-pressed="false">
-            </button>
-            <button class="palette spectral" data-palette="spectral" type="button" aria-label="Spectrum" aria-pressed="false">
-            </button>
-          </div>
-        </section>
-        <section class="control-section basemap-section" aria-labelledby="basemap-title">
-          <div class="section-heading">
-            <h2 id="basemap-title">
-              03
-              <span>
-                Base map
-              </span>
-            </h2>
-            <span class="mini-tag">
-              MAPS
-            </span>
-          </div>
-          <div id="map-views" class="map-view-tabs" role="tablist" aria-label="Map view">
-          </div>
-          <div id="basemaps" class="basemap-groups">
-          </div>
-        </section>
-        <footer class="sidebar-footer">
-          <p>
-            <svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>
-            Your files stay in this browser.
-            <br>
-            <span>
-              Map tiles load from the selected provider.
-            </span>
-          </p>
-        </footer>
-      </aside>
-      <main class="workspace" id="workspace" tabindex="-1" aria-label="Location history explorer">
-        <div id="map" aria-label="Interactive location history map">
-        </div>
-        <div class="map-heading">
-          <div id="map-summary" class="map-summary" hidden>
-            <p class="eyebrow" id="dataset-tag">No history loaded</p>
-            <div class="map-stats" aria-label="Filtered history statistics">
-              <div>
-                <strong id="stat-records">
-                  —
-                </strong>
-                <span>
-                  locations
-                </span>
-              </div>
-              <div>
-                <strong id="stat-days">
-                  —
-                </strong>
-                <span>
-                  recorded days
-                </span>
-              </div>
-              <div>
-                <strong id="stat-distance">
-                  —
-                </strong>
-                <span>
-                  km along tracks
-                </span>
+            <p id="mode-description" class="hint"></p>
+            <div class="field" data-modes="points route">
+              <span>Colour by</span>
+              <div id="color-by" class="seg" role="group" aria-label="Colour points or journeys by">
+                <button data-value="time">Time</button><button data-value="speed">Speed</button><button data-value="altitude">Altitude</button>
               </div>
             </div>
-          </div>
-          <button type="button" id="mobile-settings" class="secondary-button" aria-label="Map settings">
-            Settings <span aria-hidden="true">↗</span>
-          </button>
-        </div>
-        <div id="map-actions" class="map-actions maplibregl-ctrl" role="group" aria-label="History map tools">
-          <button id="fit" type="button" class="map-action" hidden aria-label="Fit selected history" title="Fit selected history" disabled>
-            <svg class="icon">
-              <use href="#i-fit"/>
-            </svg>
-          </button>
-          <button id="draw-area" type="button" class="map-action" hidden disabled aria-label="Draw place area" aria-pressed="false" title="Draw an area for place history">
-            <svg class="icon" aria-hidden="true"><use href="#i-area"/></svg>
-          </button>
-        </div>
-        <div id="empty-state" class="empty-state">
-          <h3>No history loaded</h3>
-          <p>Open your Google Timeline JSON files to explore your history.</p>
-          <button id="empty-import" type="button" class="primary-button">
-            Open history
-            <svg class="icon"><use href="#i-upload"/></svg>
-          </button>
-          <button id="empty-sample" type="button" class="text-button">
-            Load sample <span aria-hidden="true">↗</span>
-          </button>
-        </div>
-        <div id="status" class="status-message" role="status" aria-live="polite" hidden>
-        </div>
-        <div id="map-error" class="map-error" role="alert" hidden>
-        </div>
-        <div id="map-bottom" class="map-bottom" hidden>
-          <aside id="place-history" class="place-panel" aria-labelledby="place-title" aria-busy="false" hidden>
-            <div class="place-heading">
-              <div><h2 id="place-title">Place history</h2><p id="place-kind" class="hint"></p></div>
-              <div id="place-scope" class="presets" role="group" aria-label="Place history date scope">
-                <button type="button" data-scope="window" aria-pressed="true">Current window</button>
-                <button type="button" data-scope="all" aria-pressed="false">All dates</button>
-              </div>
-              <button id="place-close" class="quiet-button" type="button" aria-label="Close place history">✕</button>
-            </div>
-            <div id="place-drawing" hidden>
-              <p id="place-instruction" class="hint" role="status"></p>
-              <div class="presets"><button id="place-undo" type="button" disabled>Undo corner</button><button id="place-finish" type="button" disabled>Finish area</button></div>
-            </div>
-            <p id="place-message" class="hint" role="status"></p>
-            <div id="place-results" hidden>
-              <dl class="place-stats place-track-stats" aria-label="Track inside selected area">
-                <div><dt title="Estimated track length inside the outline, before display smoothing.">Track length</dt><dd id="place-distance"></dd></div>
-                <div><dt title="Weighted by time inside the outline; unknown speeds are excluded.">Average speed</dt><dd id="place-average-speed"></dd></div>
-                <div><dt title="Weighted by time inside the outline; unknown speeds are excluded.">Median speed</dt><dd id="place-median-speed"></dd></div>
-              </dl>
-              <dl class="place-stats">
-                <div><dt>Stays</dt><dd id="place-total-visits"></dd></div>
-                <div><dt>Locations</dt><dd id="place-records"></dd></div>
-                <div><dt>Recorded days</dt><dd id="place-days"></dd></div>
-                <div><dt>Estimated time in area</dt><dd id="place-time"></dd></div>
-                <div><dt>First seen · UTC</dt><dd id="place-first"></dd></div>
-                <div><dt>Last seen · UTC</dt><dd id="place-last"></dd></div>
-              </dl>
-              <div id="place-views" class="place-views" role="tablist" aria-label="Place history view">
-                <button id="place-tab-calendar" type="button" role="tab" data-view="calendar" aria-controls="place-view-calendar" aria-selected="true">Calendar</button>
-                <button id="place-visits-label" type="button" role="tab" data-view="visits" aria-controls="place-view-visits" aria-selected="false" tabindex="-1">Stays</button>
-                <button id="place-daily-label" type="button" role="tab" data-view="daily" aria-controls="place-view-daily" aria-selected="false" tabindex="-1">By day</button>
-              </div>
-              <section id="place-view-calendar" class="place-view" role="tabpanel" aria-labelledby="place-tab-calendar">
-                <div class="place-calendar-toolbar">
-                  <select id="place-calendar-view" aria-label="Calendar view">
-                    <option value="year">Year</option><option value="quarter">Quarter</option><option value="month">Month</option><option value="week">Week</option><option value="day">Day · hours</option>
-                  </select>
-                  <div class="place-calendar-years">
-                    <button id="place-calendar-previous" type="button" aria-label="Previous calendar year">←</button>
-                    <input id="place-calendar-year" type="number" step="1" aria-label="Calendar year">
-                    <span class="date-field">
-                  <input id="place-calendar-anchor" class="iso-date" type="text" placeholder="yyyy-mm-dd" maxlength="10" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" autocomplete="off" spellcheck="false" aria-label="Calendar date in UTC" title="YYYY-MM-DD · UTC" hidden>
-                  <button class="date-picker" type="button" aria-label="Choose calendar date in UTC"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 11h16"/></svg></button>
-                  <input class="native-date" type="date" tabindex="-1" aria-hidden="true">
-                </span>
-                    <button id="place-calendar-next" type="button" aria-label="Next calendar year">→</button>
-                  </div>
-                  <label>Shade by <select id="place-calendar-metric"><option value="count">Locations</option><option value="minutes">Time in area</option></select></label>
-                </div>
-                <p id="place-calendar-caption" class="place-calendar-caption"></p>
-                <div id="place-calendar-scroll" class="place-calendar-scroll">
-                  <div id="place-calendar-chart" class="place-calendar-chart">
-                    <div id="place-calendar-months" class="place-calendar-months" aria-hidden="true"></div>
-                    <div class="place-calendar-body">
-                      <div class="place-calendar-weekdays" aria-hidden="true"><span>Mon</span><span>Wed</span><span>Fri</span></div>
-                      <div id="place-calendar-days" class="place-calendar-days" role="group" aria-label="Daily place activity in UTC"></div>
-                    </div>
-                  </div>
-                  <div id="place-calendar-hours" class="place-calendar-hours" role="group" aria-label="Hourly place activity in UTC" hidden></div>
-                </div>
-                <div class="place-calendar-footer">
-                  <span id="place-calendar-summary"></span>
-                  <span id="place-calendar-scale" class="place-calendar-scale">Less <i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i> More</span>
-                </div>
-                <p id="place-calendar-detail" class="hint">Select a day or hour to filter the map.</p>
-              </section>
-              <section id="place-view-visits" class="place-view" role="tabpanel" aria-labelledby="place-visits-label" hidden>
-                <div id="place-visits-pagination" class="place-pagination" hidden>
-                  <button id="place-visits-previous" type="button" aria-label="Previous stays">Previous</button>
-                  <span id="place-visits-page" role="status"></span>
-                  <button id="place-visits-next" type="button" aria-label="Next stays">Next</button>
-                </div>
-                <table class="place-table" aria-label="Stays in UTC">
-                  <thead><tr id="place-visits-head"></tr></thead>
-                  <tbody id="place-visits"></tbody>
-                </table>
-              </section>
-              <section id="place-view-daily" class="place-view" role="tabpanel" aria-labelledby="place-daily-label" hidden>
-                <div id="place-daily-pagination" class="place-pagination" hidden>
-                  <button id="place-daily-previous" type="button" aria-label="Previous days">Previous</button>
-                  <span id="place-daily-page" role="status"></span>
-                  <button id="place-daily-next" type="button" aria-label="Next days">Next</button>
-                </div>
-                <table class="place-table" aria-label="Daily place history in UTC">
-                  <thead><tr id="place-daily-head"></tr></thead>
-                  <tbody id="place-daily"></tbody>
-                </table>
-              </section>
-              <p class="hint">Gaps under 15 minutes form one stay. Times are estimated; current filters apply. Select a date to filter the map.</p>
-            </div>
-          </aside>
-          <section class="timeline" aria-labelledby="timeline-title">
-            <div class="timeline-heading">
-              <div>
-                <span class="eyebrow" id="timeline-title">
-                  Date window
-                </span>
-                <p id="range-summary">
-                  Load history to filter by date
-                </p>
-              </div>
-              <div class="timeline-controls">
-                <div class="window-filters" id="window-filters" role="group" aria-label="Location filters"></div>
-                <div class="presets" role="group" aria-label="Window size">
-                  <button type="button" data-period="1" aria-pressed="false" title="Lock window length to one day. Click again to unlock." disabled>
-                    Day
-                  </button>
-                  <button type="button" data-period="7" aria-pressed="false" title="Lock window length to one week. Click again to unlock." disabled>
-                    Week
-                  </button>
-                  <button type="button" data-period="30" aria-pressed="false" title="Lock window length to one calendar month. Click again to unlock." disabled>
-                    Month
-                  </button>
-                  <button type="button" data-period="90" aria-pressed="false" title="Lock window length to three calendar months. Click again to unlock." disabled>
-                    Quarter
-                  </button>
-                  <button type="button" data-period="365" aria-pressed="false" title="Lock window length to one calendar year. Click again to unlock." disabled>
-                    Year
-                  </button>
-                  <button type="button" data-period="all" aria-pressed="true" title="Show the full history and unlock the window" disabled>
-                    All time
-                  </button>
-                </div>
-                <div class="period-navigation" role="group" aria-label="Period navigation">
-                  <button id="play" type="button" aria-label="Play timeline" aria-pressed="false" title="Play or pause window steps" disabled>
-                    ▶
-                  </button>
-                  <button id="period-back" type="button" aria-label="Move window backward" title="Move window backward" disabled>
-                    ←
-                  </button>
-                  <button id="period-forward" type="button" aria-label="Move window forward" title="Move window forward" disabled>
-                    →
-                  </button>
-                </div>
+            <div class="field" data-modes="route">
+              <span>Path</span>
+              <div id="route-shape" class="seg" role="group" aria-label="Journey path shape">
+                <button data-value="false">Straight</button><button data-value="true" title="Smooth the drawing; measurements use original locations.">Smooth</button>
               </div>
             </div>
-            <div class="histogram" id="histogram" role="group" aria-label="Select dates from the history histogram" title="Select a bar’s dates. Use arrow keys to move between bars, then Enter or Space to select.">
+            <div class="field" data-modes="heat hex">
+              <span>Density of</span>
+              <div id="metric" class="seg" role="group" aria-label="Measure density by">
+                <button data-value="records" title="Recorded locations">Locations</button><button data-value="days" title="Distinct recorded days">Days</button><button data-value="time" title="Estimated stationary time">Time</button>
+              </div>
             </div>
-            <div class="timeline-inputs">
-              <div class="timeline-date">
-                <label for="date-start">From</label>
-                <span class="date-field">
-                  <input id="date-start" class="iso-date" type="text" placeholder="yyyy-mm-dd" maxlength="10" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" autocomplete="off" spellcheck="false" aria-label="Start date" title="YYYY-MM-DD · UTC" disabled>
-                  <button class="date-picker" type="button" aria-label="Choose start date"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 11h16"/></svg></button>
-                  <input class="native-date" type="date" tabindex="-1" aria-hidden="true">
-                </span>
-              </div>
-              <div class="range-controls dual-range" id="date-range">
-                <label class="sr-only" for="range-start">
-                  Timeline start
-                </label>
-                <input id="range-start" type="range" min="0" max="1000" value="0" disabled>
-                <label class="sr-only" for="range-end">
-                  Timeline end
-                </label>
-                <input id="range-end" type="range" min="0" max="1000" value="1000" disabled>
-              </div>
-              <div class="timeline-date">
-                <label for="date-end">To</label>
-                <span class="date-field">
-                  <input id="date-end" class="iso-date" type="text" placeholder="yyyy-mm-dd" maxlength="10" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" autocomplete="off" spellcheck="false" aria-label="End date" title="YYYY-MM-DD · UTC" disabled>
-                  <button class="date-picker" type="button" aria-label="Choose end date"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 11h16"/></svg></button>
-                  <input class="native-date" type="date" tabindex="-1" aria-hidden="true">
-                </span>
-              </div>
-              <span class="utc-tag">
-                UTC
-              </span>
-            </div>
-            <div class="legend-row">
-              <div class="legend">
-                <span id="legend-low">
-                  Less
-                </span>
-                <span id="legend-ramp" class="legend-ramp">
-                </span>
-                <span id="legend-high">
-                  More
-                </span>
-                <span id="legend-unit">
-                  recorded locations
-                </span>
-                <span id="legend-unknown" class="legend-unknown" hidden><i id="legend-unknown-swatch" aria-hidden="true"></i><span id="legend-unknown-label">Unknown</span></span>
-              </div>
-              <span id="render-note">
-              </span>
+            <p id="metric-note" class="hint" data-modes="heat hex"></p>
+            <label class="slider" data-modes="heat hex points"><span id="radius-label">Spread</span><span class="range"><input id="radius" type="range" min="8" max="60" step="1"></span><output></output></label>
+            <label class="slider" data-modes="heat hex"><span>Intensity</span><span class="range"><input id="intensity" type="range" min="0.2" max="3" step="0.1"></span><output></output></label>
+            <label class="slider" data-modes="route"><span>Line thickness</span><span class="range"><input id="lineWidth" type="range" min="0.5" max="10" step="0.5"></span><output></output></label>
+            <label class="slider"><span>Opacity</span><span class="range"><input id="opacity" type="range" min="0.1" max="1" step="0.05"></span><output></output></label>
+            <div class="field">
+              <span>Palette · <span id="palette-name"></span></span>
+              <div id="palettes" class="seg palettes" role="group" aria-label="Colour palette"></div>
             </div>
           </section>
+
+          <section aria-labelledby="basemap-title">
+            <h3 id="basemap-title">Base map</h3>
+            <div id="map-views" class="tabs" role="tablist" aria-label="Map view"></div>
+            <div id="basemaps"></div>
+          </section>
+
+          <footer class="hint">
+            <p><svg class="icon"><use href="#i-lock"/></svg> Your files stay in this browser. Map tiles load from the selected provider.</p>
+            <a href="https://kusaku.su/">by kusaku</a>
+          </footer>
         </div>
-        <div id="drop-overlay" class="drop-overlay" hidden>
-          <svg class="icon">
-            <use href="#i-upload"/>
-          </svg>
-          <strong>
-            Drop history files here
-          </strong>
-          <span>
-            JSON and gzip files · processed on your device
+      </aside>
+
+      <div class="toasts">
+        <p id="status" role="status" aria-live="polite" hidden></p>
+        <p id="map-error" class="error" role="alert" hidden></p>
+      </div>
+
+      <section id="empty-state" class="panel empty">
+        <h2>No history loaded</h2>
+        <p>Open your Google Timeline JSON files to explore your history. Nothing leaves this device.</p>
+        <button id="empty-import" class="primary"><svg class="icon"><use href="#i-upload"/></svg>Open history</button>
+        <button id="empty-sample" class="link">Load sample</button>
+      </section>
+
+      <aside id="place-history" class="panel place" aria-labelledby="place-title" aria-busy="false" hidden>
+        <header class="panel-head">
+          <h2 id="place-title">Place history</h2>
+          <p id="place-kind" class="hint"></p>
+          <div id="place-scope" class="seg" role="group" aria-label="Place history date scope">
+            <button data-scope="window" aria-pressed="true">Current window</button>
+            <button data-scope="all" aria-pressed="false">All dates</button>
+          </div>
+          <button id="place-close" class="icon-button" aria-label="Close place history"><svg class="icon"><use href="#i-close"/></svg></button>
+        </header>
+        <div id="place-drawing" hidden>
+          <p id="place-instruction" class="hint" role="status"></p>
+          <div class="seg"><button id="place-undo" disabled>Undo corner</button><button id="place-finish" disabled>Finish area</button></div>
+        </div>
+        <p id="place-message" class="hint" role="status"></p>
+        <div id="place-results" hidden>
+          <dl class="facts">
+            <div><dt title="Estimated track length inside the outline, before display smoothing.">Track length</dt><dd id="place-distance"></dd></div>
+            <div><dt title="Weighted by time inside the outline; unknown speeds are excluded.">Average speed</dt><dd id="place-average-speed"></dd></div>
+            <div><dt title="Weighted by time inside the outline; unknown speeds are excluded.">Median speed</dt><dd id="place-median-speed"></dd></div>
+            <div><dt>Stays</dt><dd id="place-total-visits"></dd></div>
+            <div><dt>Locations</dt><dd id="place-records"></dd></div>
+            <div><dt>Recorded days</dt><dd id="place-days"></dd></div>
+            <div><dt>Time in area</dt><dd id="place-time"></dd></div>
+            <div class="wide"><dt>First seen · UTC</dt><dd id="place-first"></dd></div>
+            <div class="wide"><dt>Last seen · UTC</dt><dd id="place-last"></dd></div>
+          </dl>
+          <div id="place-views" class="tabs" role="tablist" aria-label="Place history view">
+            <button id="place-tab-calendar" role="tab" data-view="calendar" aria-controls="place-view-calendar" aria-selected="true">Calendar</button>
+            <button id="place-visits-label" role="tab" data-view="visits" aria-controls="place-view-visits" aria-selected="false" tabindex="-1">Stays</button>
+            <button id="place-daily-label" role="tab" data-view="daily" aria-controls="place-view-daily" aria-selected="false" tabindex="-1">By day</button>
+          </div>
+          <section id="place-view-calendar" class="place-view" role="tabpanel" aria-labelledby="place-tab-calendar">
+            <div class="calendar-toolbar">
+              <select id="place-calendar-view" aria-label="Calendar view">
+                <option value="year">Year</option><option value="quarter">Quarter</option><option value="month">Month</option><option value="week">Week</option><option value="day">Day</option>
+              </select>
+              <div class="stepper">
+                <button id="place-calendar-previous" class="icon-button" aria-label="Previous calendar year"><svg class="icon"><use href="#i-left"/></svg></button>
+                <input id="place-calendar-year" type="number" step="1" aria-label="Calendar year">
+                <span class="date-field">
+                  <input id="place-calendar-anchor" class="iso-date" placeholder="yyyy-mm-dd" maxlength="10" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" autocomplete="off" spellcheck="false" aria-label="Calendar date in UTC" title="YYYY-MM-DD · UTC" hidden>
+                  <button class="date-picker" aria-label="Choose calendar date in UTC"><svg class="icon"><use href="#i-calendar"/></svg></button>
+                  <input class="native-date" type="date" tabindex="-1" aria-hidden="true">
+                </span>
+                <button id="place-calendar-next" class="icon-button" aria-label="Next calendar year"><svg class="icon"><use href="#i-right"/></svg></button>
+              </div>
+              <label><span>Shade by</span><select id="place-calendar-metric" aria-label="Shade calendar by"><option value="count">Locations</option><option value="minutes">Time in area</option></select></label>
+            </div>
+            <div class="calendar-scroll">
+              <div id="place-calendar-chart" class="calendar-chart">
+                <div id="place-calendar-months" class="calendar-months" aria-hidden="true"></div>
+                <div class="calendar-body">
+                  <div class="calendar-weekdays" aria-hidden="true"><span>Mon</span><span>Wed</span><span>Fri</span></div>
+                  <div id="place-calendar-days" class="calendar-days" role="group" aria-label="Daily place activity in UTC"></div>
+                </div>
+              </div>
+              <div id="place-calendar-hours" class="calendar-hours" role="group" aria-label="Hourly place activity in UTC" hidden></div>
+            </div>
+            <div class="split hint">
+              <span><b id="place-calendar-caption"></b> · <span id="place-calendar-summary"></span></span>
+              <span id="place-calendar-scale" class="calendar-scale">Less <i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i> More</span>
+            </div>
+            <p id="place-calendar-detail" class="hint"></p>
+          </section>
+          <section id="place-view-visits" class="place-view" role="tabpanel" aria-labelledby="place-visits-label" hidden>
+            <div id="place-visits-pagination" class="pagination" hidden>
+              <button id="place-visits-previous" class="link" aria-label="Previous stays">Previous</button>
+              <span id="place-visits-page" role="status"></span>
+              <button id="place-visits-next" class="link" aria-label="Next stays">Next</button>
+            </div>
+            <table aria-label="Stays in UTC"><thead><tr id="place-visits-head"></tr></thead><tbody id="place-visits"></tbody></table>
+          </section>
+          <section id="place-view-daily" class="place-view" role="tabpanel" aria-labelledby="place-daily-label" hidden>
+            <div id="place-daily-pagination" class="pagination" hidden>
+              <button id="place-daily-previous" class="link" aria-label="Previous days">Previous</button>
+              <span id="place-daily-page" role="status"></span>
+              <button id="place-daily-next" class="link" aria-label="Next days">Next</button>
+            </div>
+            <table aria-label="Daily place history in UTC"><thead><tr id="place-daily-head"></tr></thead><tbody id="place-daily"></tbody></table>
+          </section>
+          <p class="hint place-note">Gaps under 15 minutes form one stay. Times are estimated; current filters apply. Select a date to filter the map.</p>
+        </div>
+      </aside>
+
+      <section id="timeline" class="panel dock" aria-label="Date window" hidden>
+        <div class="dock-head">
+          <div class="stepper" role="group" aria-label="Period navigation">
+            <button id="period-back" class="icon-button" aria-label="Move window backward" title="Move window backward"><svg class="icon"><use href="#i-left"/></svg></button>
+            <p><span id="range-summary"></span></p>
+            <button id="period-forward" class="icon-button" aria-label="Move window forward" title="Move window forward"><svg class="icon"><use href="#i-right"/></svg></button>
+            <button id="play" class="icon-button" aria-label="Play timeline" aria-pressed="false" title="Play or pause window steps"><svg class="icon"><use href="#i-play"/></svg></button>
+            <button id="timeline-toggle" class="icon-button" aria-label="Collapse Date window" aria-expanded="true" aria-controls="periods window-filters histogram date-fields timeline-footer" title="Collapse Date window"><svg class="icon"><use href="#i-collapse"/></svg></button>
+          </div>
+          <div id="periods" class="seg" role="group" aria-label="Window size">
+            <button data-value="1" title="Lock window length to one day. Click again to unlock.">Day</button>
+            <button data-value="7" title="Lock window length to one week. Click again to unlock.">Week</button>
+            <button data-value="30" title="Lock window length to one calendar month. Click again to unlock.">Month</button>
+            <button data-value="90" title="Lock window length to three calendar months. Click again to unlock.">Quarter</button>
+            <button data-value="365" title="Lock window length to one calendar year. Click again to unlock.">Year</button>
+            <button data-value="all" title="Show the full history and unlock the window">All time</button>
+          </div>
+        </div>
+        <div id="window-filters" class="chips" role="group" aria-label="Location filters"></div>
+        <div id="histogram" class="histogram" role="group" aria-label="Select dates from the history histogram. Arrow keys move between bars." title="Select a bar’s dates"></div>
+        <div id="date-fields" class="dates">
+          <span class="date-field">
+            <input id="date-start" class="iso-date" placeholder="yyyy-mm-dd" maxlength="10" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" autocomplete="off" spellcheck="false" aria-label="Start date" title="YYYY-MM-DD · UTC">
+            <button class="date-picker" aria-label="Choose start date"><svg class="icon"><use href="#i-calendar"/></svg></button>
+            <input class="native-date" type="date" tabindex="-1" aria-hidden="true">
+          </span>
+          <div id="date-range" class="range">
+            <input id="range-start" type="range" min="0" max="1" value="0" aria-label="Timeline start">
+            <input id="range-end" type="range" min="0" max="1" value="1" aria-label="Timeline end">
+          </div>
+          <span class="date-field">
+            <input id="date-end" class="iso-date" placeholder="yyyy-mm-dd" maxlength="10" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" autocomplete="off" spellcheck="false" aria-label="End date" title="YYYY-MM-DD · UTC">
+            <button class="date-picker" aria-label="Choose end date"><svg class="icon"><use href="#i-calendar"/></svg></button>
+            <input class="native-date" type="date" tabindex="-1" aria-hidden="true">
           </span>
         </div>
-      </main>
+        <div id="timeline-footer" class="split hint">
+          <div id="legend" class="legend">
+            <span id="legend-low"></span><i id="legend-ramp"></i><span id="legend-high"></span>
+            <span id="legend-unit"></span>
+            <span id="legend-unknown" hidden><i id="legend-unknown-swatch"></i>Unknown</span>
+          </div>
+          <span id="render-note"></span>
+        </div>
+      </section>
     </div>
-    <dialog id="guide" aria-labelledby="guide-title">
-      <div class="dialog-heading">
-        <p class="eyebrow">
-          Location history
-        </p>
-        <button id="close-guide" type="button" class="quiet-button" aria-label="Close guide">
-          ✕
-        </button>
-      </div>
-      <div class="guide-content">
-        <h2 id="guide-title">
-          User guide
-        </h2>
-        <p>Open an export, choose a view, then narrow the dates. All dates and hours use <b>UTC</b>.</p>
-        <section class="guide-section" aria-labelledby="guide-import">
-          <h3 id="guide-import">Open your history</h3>
-          <p>Choose <span class="guide-control"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Open location history</span> or drop files onto the map. Select several files together to merge them; exact duplicates are removed. A new import replaces the current history.</p>
-          <p>Google Takeout, phone Timeline exports and timestamped GeoJSON points are supported, including JSON.GZ. Extract ZIP archives first. Use <span class="guide-control">Load sample ↗</span> to try the public example.</p>
-          <details class="export-guide">
-            <summary>Export Google Timeline as JSON</summary>
-            <p>Export from the phone holding your history. Menu names may vary.</p>
-            <dl class="guide-exports">
-              <dt>Android</dt>
-              <dd>System <b>Settings → Location → Location services → Timeline → Export Timeline data → Continue</b>. Choose a folder and save. <a href="https://support.google.com/maps/answer/6258979?co=GENIE.Platform%3DAndroid&amp;hl=en" target="_blank" rel="noopener noreferrer">Google’s instructions ↗</a></dd>
-              <dt>iPhone / iPad</dt>
-              <dd><b>Google Maps → Profile → Settings → Location &amp; Privacy → Export Timeline data → Save to Files</b>. <a href="https://support.google.com/maps/answer/6258979?co=GENIE.Platform%3DiOS&amp;hl=en" target="_blank" rel="noopener noreferrer">Google’s instructions ↗</a></dd>
-              <dt>Legacy Takeout</dt>
-              <dd>For older cloud history, open <a href="https://takeout.google.com/" target="_blank" rel="noopener noreferrer">Google Takeout ↗</a>, deselect all, select <b>Location History (Timeline)</b> if available, and export JSON. Extract the ZIP and open <b>Records.json</b>, <b>Location History.json</b> or the monthly semantic-history files. Phone-stored Timeline uses the exports above.</dd>
-            </dl>
-          </details>
-        </section>
-        <section class="guide-section" aria-labelledby="guide-views">
-          <h3 id="guide-views">Choose a visualization</h3>
-          <dl class="guide-modes">
-            <div><dt><span class="guide-control"><svg class="icon" aria-hidden="true"><use href="#i-heat"/></svg>Heatmap</span></dt><dd>Density of nearby locations. Adjust Spread, Intensity and Opacity.</dd></div>
-            <div><dt><span class="guide-control"><svg class="icon" aria-hidden="true"><use href="#i-hex"/></svg>Hexagons</span></dt><dd>Density by cell. Adjust Cell size; click a cell for Place history.</dd></div>
-            <div><dt><span class="guide-control"><svg class="icon" aria-hidden="true"><use href="#i-points"/></svg>Points</span></dt><dd>Individual locations. Click for details, an accuracy circle, and <span class="guide-control">←</span> <span class="guide-control">→</span> to browse points.</dd></div>
-            <div><dt><span class="guide-control"><svg class="icon" aria-hidden="true"><use href="#i-route"/></svg>Journeys</span></dt><dd>Connected tracks. Choose <span class="guide-control">Straight</span> or <span class="guide-control">Smooth</span> and adjust line thickness. Long gaps and excluded hours break tracks.</dd></div>
+
+    <div id="map-actions" class="maplibregl-ctrl maplibregl-ctrl-group" role="group" aria-label="History map tools">
+      <button id="fit" aria-label="Fit selected history" title="Fit selected history" hidden><svg class="icon"><use href="#i-fit"/></svg></button>
+      <button id="draw-area" aria-label="Draw place area" aria-pressed="false" title="Draw an area for place history" hidden><svg class="icon"><use href="#i-area"/></svg></button>
+    </div>
+
+    <div id="drop-overlay" hidden>
+      <svg class="icon"><use href="#i-upload"/></svg>
+      <strong>Drop history files here</strong>
+      <span>JSON and gzip files · processed on your device</span>
+    </div>
+  </main>
+
+  <dialog id="guide" aria-labelledby="guide-title">
+    <header class="panel-head">
+      <h2 id="guide-title">User guide</h2>
+      <button id="close-guide" class="icon-button" aria-label="Close guide"><svg class="icon"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="guide">
+      <p>Open an export, choose a view, then narrow the dates. All dates and hours use <b>UTC</b>. <span class="ctl"><svg class="icon"><use href="#i-sliders"/></svg>Settings</span> unfolds the top bar into the map settings.</p>
+      <section>
+        <h3>Open your history</h3>
+        <p>Choose <span class="ctl"><svg class="icon"><use href="#i-upload"/></svg>Open location history</span> or drop files onto the map. Select several files together to merge them; exact duplicates are removed. A new import replaces the current history.</p>
+        <p>Google Takeout, phone Timeline exports and timestamped GeoJSON points are supported, including JSON.GZ. Extract ZIP archives first. Use <span class="ctl">Load sample</span> to try the public example.</p>
+        <details>
+          <summary>Export Google Timeline as JSON</summary>
+          <p>Export from the phone holding your history. Menu names may vary.</p>
+          <dl>
+            <dt>Android</dt>
+            <dd>System <b>Settings → Location → Location services → Timeline → Export Timeline data → Continue</b>. Choose a folder and save. <a href="https://support.google.com/maps/answer/6258979?co=GENIE.Platform%3DAndroid&amp;hl=en" target="_blank" rel="noopener noreferrer">Google’s instructions ↗</a></dd>
+            <dt>iPhone / iPad</dt>
+            <dd><b>Google Maps → Profile → Settings → Location &amp; Privacy → Export Timeline data → Save to Files</b>. <a href="https://support.google.com/maps/answer/6258979?co=GENIE.Platform%3DiOS&amp;hl=en" target="_blank" rel="noopener noreferrer">Google’s instructions ↗</a></dd>
+            <dt>Legacy Takeout</dt>
+            <dd>For older cloud history, open <a href="https://takeout.google.com/" target="_blank" rel="noopener noreferrer">Google Takeout ↗</a>, deselect all, select <b>Location History (Timeline)</b> if available, and export JSON. Extract the ZIP and open <b>Records.json</b>, <b>Location History.json</b> or the monthly semantic-history files. Phone-stored Timeline uses the exports above.</dd>
           </dl>
-          <p>Heatmap and Hexagons measure recorded locations, recorded days or estimated stationary time. Their colours show relative density in the current view.</p>
-          <p>Points and Journeys colour by <span class="guide-control">Time</span>, <span class="guide-control">Speed</span> or <span class="guide-control">Altitude</span> using the selected palette. Grey means unknown. Large views show representative points; zoom in for detail. Smooth curves only change the drawing.</p>
-        </section>
-        <section class="guide-section" aria-labelledby="guide-dates">
-          <h3 id="guide-dates">Date window &amp; filters</h3>
-          <ul>
-            <li><span class="guide-control">Day</span> <span class="guide-control">Week</span> <span class="guide-control">Month</span> <span class="guide-control">Quarter</span> <span class="guide-control">Year</span> resize and lock the window length. Drag either thumb to move the fixed window. Click the active period again to unlock it without changing dates; the thumbs then resize independently. <span class="guide-control">All time</span> restores the full history and turns off when the range is narrowed.</li>
-            <li><span class="guide-control">▶ Play</span> <span class="guide-control">← Back</span> <span class="guide-control">→ Forward</span> step by the selected period. Click a histogram bar to select its dates.</li>
-            <li><span class="guide-control">Hours</span> <span class="guide-control">Accuracy</span> <span class="guide-control">Speed</span> <span class="guide-control">Altitude</span> open range sliders and exact values. <span class="guide-control">Reset</span> clears a filter. Unknown measurements stay included unless you disable <span class="guide-control">Include unknown</span>.</li>
-            <li><span class="guide-control">Devices</span> and <span class="guide-control">Source</span> appear when several choices exist.</li>
-          </ul>
-          <details class="export-guide">
-            <summary>Track quality</summary>
-            <p>Outliers are checked across sources within each device, before display filters. Journeys connects the remaining points when the movement is plausible.</p>
-            <dl class="guide-exports">
-              <dt><span class="guide-control">Off</span></dt><dd>Keep all locations.</dd>
-              <dt><span class="guide-control">Outliers</span></dt><dd>Remove speed spikes relative to nearby movement. A lower allowance is stricter.</dd>
-              <dt><span class="guide-control">GPS drift</span></dt><dd>Reduce stationary GPS noise and remove short outliers with the default allowance. Stationary speeds become 0; uncertain speeds become unknown. Context window sets how far to look for nearby recordings.</dd>
-            </dl>
-          </details>
-        </section>
-        <section class="guide-section" aria-labelledby="guide-places">
-          <h3 id="guide-places">Place history</h3>
-          <p>Click a hexagon or choose <span class="guide-control"><svg class="icon" aria-hidden="true"><use href="#i-area"/></svg>Draw place area</span>, click corners, then <span class="guide-control">Finish area</span>. <span class="guide-control">Undo corner</span> removes a corner; <kbd>Esc</kbd> cancels. For keyboard drawing, pan the map, press <kbd>Space</kbd> to add its centre and <kbd>Enter</kbd> to finish.</p>
-          <p>Switch between <span class="guide-control">Calendar</span>, <span class="guide-control">Stays</span> and <span class="guide-control">By day</span>. The calendar has Year, Quarter, Month, Week and hourly Day views; tables sort by column. Choose <span class="guide-control">Current window</span> or <span class="guide-control">All dates</span>; the other filters still apply.</p>
-          <p>Track length counts only the parts inside the outline. Average and median speeds are weighted by time there, including known stops; unknown speeds are excluded.</p>
-          <p>Select a date to update Date window and reset Hours to the full day; select an hour for that hour only. This also works with a point’s date and time links. Stays separated by less than 15 minutes merge. Time and distance are estimates; sparse or inaccurate recordings limit precision. Altitude is the height recorded in the file.</p>
-        </section>
-        <section class="guide-section" aria-labelledby="guide-maps">
-          <h3 id="guide-maps">Maps &amp; privacy</h3>
-          <p>Choose Roads, Terrain, Satellite, Hybrid or Dark, then a provider. <span class="guide-control"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg>Fit</span> fits the filtered history; in Journeys it fits connected tracks. The compass resets rotation and tilt where supported.</p>
-          <p>Files stay in browser memory. <span class="guide-control">Clear</span> or reload removes them. Settings are saved; imported locations and the map camera are not. The selected map provider receives requests for the area you view.</p>
-          <p>Google Analytics and Yandex Metrica measure site usage. Yandex Session Replay hides the map and history controls. Map SDKs, jsDelivr and Google Fonts also make network requests. Imports are limited to five million locations and available device memory.</p>
-          <details class="export-guide">
-            <summary>Map providers: terms &amp; privacy</summary>
-            <dl class="guide-links" aria-label="Map provider links">
-              <div>
-                <dt>Google Maps</dt>
-                <dd>
-                  <a href="https://www.google.com/help/terms_maps/" target="_blank" rel="noopener noreferrer" aria-label="Google Maps terms">Terms</a>
-                  <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" aria-label="Google privacy policy">Privacy</a>
-                </dd>
-              </div>
-              <div>
-                <dt>Yandex Maps</dt>
-                <dd>
-                  <a href="https://yandex.ru/legal/maps_termsofuse/" target="_blank" rel="noopener noreferrer" aria-label="Yandex Maps terms">Terms</a>
-                  <a href="https://yandex.com/legal/confidential/" target="_blank" rel="noopener noreferrer" aria-label="Yandex privacy policy">Privacy</a>
-                </dd>
-              </div>
-              <div>
-                <dt>Azure Maps</dt>
-                <dd>
-                  <a href="https://www.microsoft.com/licensing/terms/productoffering/MicrosoftAzure/all" target="_blank" rel="noopener noreferrer" aria-label="Microsoft Azure terms">Terms</a>
-                  <a href="https://www.microsoft.com/en-us/privacy/privacystatement" target="_blank" rel="noopener noreferrer" aria-label="Microsoft privacy statement">Privacy</a>
-                </dd>
-              </div>
-              <div>
-                <dt>OpenStreetMap</dt>
-                <dd>
-                  <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" aria-label="OpenStreetMap attribution">Attribution</a>
-                  <a href="https://osmfoundation.org/wiki/Privacy_Policy" target="_blank" rel="noopener noreferrer" aria-label="OpenStreetMap privacy policy">Privacy</a>
-                </dd>
-              </div>
-              <div>
-                <dt>Esri World Imagery</dt>
-                <dd>
-                  <a href="https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9" target="_blank" rel="noopener noreferrer" aria-label="Esri World Imagery attribution and terms">Attribution</a>
-                  <a href="https://www.esri.com/en-us/privacy/privacy-statements/privacy-statement" target="_blank" rel="noopener noreferrer" aria-label="Esri privacy statement">Privacy</a>
-                </dd>
-              </div>
-              <div>
-                <dt>OpenFreeMap</dt>
-                <dd>
-                  <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer" aria-label="OpenFreeMap about and usage">About &amp; usage</a>
-                </dd>
-              </div>
-            </dl>
-          </details>
-        </section>
-      </div>
-    </dialog>
-    <noscript>
-      <div class="noscript">
-        JavaScript is needed to process your history and draw the map.
-      </div>
-    </noscript>
-  </body>
+        </details>
+      </section>
+      <section>
+        <h3>Choose a visualization</h3>
+        <dl class="guide-modes">
+          <dt><span class="ctl"><svg class="icon"><use href="#i-heat"/></svg>Heatmap</span></dt><dd>Density of nearby locations. Adjust Spread, Intensity and Opacity.</dd>
+          <dt><span class="ctl"><svg class="icon"><use href="#i-hex"/></svg>Hexagons</span></dt><dd>Density by cell. Adjust Cell size; click a cell for Place history.</dd>
+          <dt><span class="ctl"><svg class="icon"><use href="#i-points"/></svg>Points</span></dt><dd>Individual locations. Click for details, an accuracy circle, and arrows to browse points.</dd>
+          <dt><span class="ctl"><svg class="icon"><use href="#i-route"/></svg>Journeys</span></dt><dd>Connected tracks. Choose <span class="ctl">Straight</span> or <span class="ctl">Smooth</span> and adjust line thickness. Long gaps and excluded hours break tracks.</dd>
+        </dl>
+        <p>Heatmap and Hexagons measure recorded locations, recorded days or estimated stationary time. Their colours show relative density in the current view.</p>
+        <p>Points and Journeys colour by <span class="ctl">Time</span>, <span class="ctl">Speed</span> or <span class="ctl">Altitude</span> using the selected palette. Grey means unknown. Large views show representative points; zoom in for detail. Smooth curves only change the drawing.</p>
+      </section>
+      <section>
+        <h3>Date window &amp; filters</h3>
+        <ul>
+          <li><span class="ctl"><svg class="icon"><use href="#i-collapse"/></svg>Collapse Date window</span> leaves the dates and navigation visible. Click again to expand; the choice is remembered.</li>
+          <li><span class="ctl">Day</span> <span class="ctl">Week</span> <span class="ctl">Month</span> <span class="ctl">Quarter</span> <span class="ctl">Year</span> resize and lock the window length. Drag either thumb to move the fixed window. Click the active period again to unlock it without changing dates; the thumbs then resize independently. <span class="ctl">All time</span> restores the full history and turns off when the range is narrowed.</li>
+          <li><span class="ctl"><svg class="icon"><use href="#i-left"/></svg></span> <span class="ctl"><svg class="icon"><use href="#i-right"/></svg></span> step by the selected period and <span class="ctl"><svg class="icon"><use href="#i-play"/></svg></span> plays the steps. Click a histogram bar to select its dates.</li>
+          <li><span class="ctl">Hours</span> <span class="ctl">Accuracy</span> <span class="ctl">Speed</span> <span class="ctl">Altitude</span> open range sliders and exact values. <span class="ctl">Reset</span> clears a filter. Unknown measurements stay included unless you disable <span class="ctl">Include unknown</span>.</li>
+          <li><span class="ctl">Devices</span> and <span class="ctl">Source</span> appear when several choices exist.</li>
+        </ul>
+        <details>
+          <summary>Track quality</summary>
+          <p>Outliers are checked across sources within each device, before display filters. Journeys connects the remaining points when the movement is plausible.</p>
+          <dl>
+            <dt><span class="ctl">Off</span></dt><dd>Keep all locations.</dd>
+            <dt><span class="ctl">Outliers</span></dt><dd>Remove speed spikes relative to nearby movement. A lower allowance is stricter.</dd>
+            <dt><span class="ctl">GPS drift</span></dt><dd>Reduce stationary GPS noise and remove short outliers with the default allowance. Stationary speeds become 0; uncertain speeds become unknown. Context window sets how far to look for nearby recordings.</dd>
+          </dl>
+        </details>
+      </section>
+      <section>
+        <h3>Place history</h3>
+        <p>Click a hexagon or choose <span class="ctl"><svg class="icon"><use href="#i-area"/></svg>Draw place area</span>, click corners, then <span class="ctl">Finish area</span>. <span class="ctl">Undo corner</span> removes a corner; <kbd>Esc</kbd> cancels. For keyboard drawing, pan the map, press <kbd>Space</kbd> to add its centre and <kbd>Enter</kbd> to finish.</p>
+        <p>Switch between <span class="ctl">Calendar</span>, <span class="ctl">Stays</span> and <span class="ctl">By day</span>. The calendar has Year, Quarter, Month, Week and hourly Day views; tables sort by column. Choose <span class="ctl">Current window</span> or <span class="ctl">All dates</span>; the other filters still apply.</p>
+        <p>Track length counts only the parts inside the outline. Average and median speeds are weighted by time there, including known stops; unknown speeds are excluded.</p>
+        <p>Select a date to update Date window and reset Hours to the full day; select an hour for that hour only. This also works with a point’s date and time links. Stays separated by less than 15 minutes merge. Time and distance are estimates; sparse or inaccurate recordings limit precision. Altitude is the height recorded in the file.</p>
+      </section>
+      <section>
+        <h3>Maps &amp; privacy</h3>
+        <p>Choose Roads, Terrain, Satellite, Hybrid or Dark, then a provider. <span class="ctl"><svg class="icon"><use href="#i-fit"/></svg>Fit</span> fits the filtered history; in Journeys it fits connected tracks. The compass resets rotation and tilt where supported.</p>
+        <p>Files stay in browser memory. <span class="ctl">Clear</span> or reload removes them. Settings are saved; imported locations and the map camera are not. The selected map provider receives requests for the area you view.</p>
+        <p>Google Analytics and Yandex Metrica measure site usage. Yandex Session Replay hides the map and history controls. Map SDKs and jsDelivr also make network requests. Imports are limited to five million locations and available device memory.</p>
+        <details>
+          <summary>Map providers: terms &amp; privacy</summary>
+          <dl class="guide-links">
+            <dt>Google Maps</dt>
+            <dd><a href="https://www.google.com/help/terms_maps/" target="_blank" rel="noopener noreferrer" aria-label="Google Maps terms">Terms</a> <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" aria-label="Google privacy policy">Privacy</a></dd>
+            <dt>Yandex Maps</dt>
+            <dd><a href="https://yandex.ru/legal/maps_termsofuse/" target="_blank" rel="noopener noreferrer" aria-label="Yandex Maps terms">Terms</a> <a href="https://yandex.com/legal/confidential/" target="_blank" rel="noopener noreferrer" aria-label="Yandex privacy policy">Privacy</a></dd>
+            <dt>Azure Maps</dt>
+            <dd><a href="https://www.microsoft.com/licensing/terms/productoffering/MicrosoftAzure/all" target="_blank" rel="noopener noreferrer" aria-label="Microsoft Azure terms">Terms</a> <a href="https://www.microsoft.com/en-us/privacy/privacystatement" target="_blank" rel="noopener noreferrer" aria-label="Microsoft privacy statement">Privacy</a></dd>
+            <dt>OpenStreetMap</dt>
+            <dd><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" aria-label="OpenStreetMap attribution">Attribution</a> <a href="https://osmfoundation.org/wiki/Privacy_Policy" target="_blank" rel="noopener noreferrer" aria-label="OpenStreetMap privacy policy">Privacy</a></dd>
+            <dt>Esri World Imagery</dt>
+            <dd><a href="https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9" target="_blank" rel="noopener noreferrer" aria-label="Esri World Imagery attribution and terms">Attribution</a> <a href="https://www.esri.com/en-us/privacy/privacy-statements/privacy-statement" target="_blank" rel="noopener noreferrer" aria-label="Esri privacy statement">Privacy</a></dd>
+            <dt>OpenFreeMap</dt>
+            <dd><a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer" aria-label="OpenFreeMap about and usage">About &amp; usage</a></dd>
+          </dl>
+        </details>
+      </section>
+    </div>
+  </dialog>
+  <noscript><p class="noscript">JavaScript is needed to process your history and draw the map.</p></noscript>
+</body>
 </html>

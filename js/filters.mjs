@@ -1,229 +1,305 @@
 import {DEFAULT_OUTLIER_TOLERANCE} from './data.mjs?v=42';
+import {h} from './dom.mjs?v=1';
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const changeEvent = () => new Event('change', {bubbles: true});
 
 // ISO text remains editable independently of browser locale. The companion date
 // input supplies the native calendar without another calendar implementation.
 export function bindDateField(root) {
   const input = root.querySelector('.iso-date'), picker = root.querySelector('.native-date'), button = root.querySelector('button');
-  const sync = () => { button.disabled = picker.disabled = input.disabled; };
   button.hidden = typeof picker.showPicker !== 'function';
   button.onclick = () => {
-    sync();
-    if (input.disabled) return;
     for (const key of ['min', 'max', 'value']) picker[key] = input[key];
     picker.showPicker();
   };
   picker.onchange = () => {
     input.value = picker.value;
-    input.dispatchEvent(new Event('change', {bubbles: true})); input.focus();
+    input.dispatchEvent(changeEvent());
+    input.focus();
   };
   input.onkeydown = event => {
-    if (event.key === 'Enter') { event.preventDefault(); input.dispatchEvent(new Event('change', {bubbles: true})); }
-    else if (event.altKey && event.key === 'ArrowDown' && !button.hidden) { event.preventDefault(); button.click(); }
+    if (event.key === 'Enter') input.dispatchEvent(changeEvent());
+    else if (event.altKey && event.key === 'ArrowDown' && !button.hidden) button.click();
+    else return;
+    event.preventDefault();
   };
-  sync();
-  return sync;
 }
 
-// Native range inputs share one track. Each thumb keeps its keyboard and
-// accessibility behaviour; the same small control serves filters and dates.
+// Native range inputs share one painted track: a single thumb fills from the
+// left, two thumbs fill between them. Each keeps its keyboard and accessibility
+// behaviour; the same small control serves settings, filters and dates.
 export function paintRange(root) {
-  const [low, high] = root.querySelectorAll('input[type=range]');
-  const percent = input => (Number(input.value) - Number(input.min)) / Math.max(1, input.max - input.min) * 100;
-  root.style.setProperty('--low', `${percent(low)}%`);
+  const inputs = root.querySelectorAll('input'), high = inputs[inputs.length - 1], low = inputs.length > 1 ? inputs[0] : null;
+  const percent = input => (input.value - input.min) / (input.max - input.min || 1) * 100;
+  root.style.setProperty('--low', `${low ? percent(low) : 0}%`);
   root.style.setProperty('--high', `${percent(high)}%`);
-  low.style.zIndex = Number(low.value) > (Number(low.min) + Number(low.max)) / 2 ? '3' : '1';
-  high.style.zIndex = '2';
+  // Keep the low thumb reachable when both thumbs rest at the right edge.
+  if (low) low.style.zIndex = percent(low) > 50 ? 3 : 1;
 }
 export function bindRange(root) {
+  const inputs = [...root.querySelectorAll('input')], [low, high] = inputs;
+  // A click on the bare track moves the nearest thumb.
   root.onpointerdown = event => {
-    if (event.target.closest('input')) return;
-    const inputs = [...root.querySelectorAll('input[type=range]')];
-    if (inputs.some(input => input.disabled)) return;
-    const rect = root.getBoundingClientRect(), position = Math.max(0, Math.min(1, (event.clientX - rect.left - 8) / (rect.width - 16)));
-    const value = Number(inputs[0].min) + position * (inputs[0].max - inputs[0].min);
-    const left = Math.abs(inputs[0].value - value), right = Math.abs(inputs[1].value - value);
-    const input = left < right || left === right && value < Number(inputs[0].value) ? inputs[0] : inputs[1];
-    input.value = value; input.focus(); input.dispatchEvent(new Event('input', {bubbles: true})); input.dispatchEvent(new Event('change', {bubbles: true}));
+    if (event.target !== root || inputs.some(input => input.disabled)) return;
+    const rect = root.getBoundingClientRect(), position = clamp((event.clientX - rect.left - 8) / (rect.width - 16), 0, 1);
+    const value = Number(low.min) + position * (low.max - low.min);
+    const left = Math.abs(low.value - value), right = Math.abs(high.value - value);
+    const input = left < right || left === right && value < low.value ? low : high;
+    input.value = value;
+    input.focus();
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+    input.dispatchEvent(changeEvent());
   };
   paintRange(root);
 }
+
+// Slider positions run 0…1000; a logarithmic scale gives small values more room.
 export const rangePosition = (value, min, max, logarithmic = false) => max === min ? 0 : (logarithmic ? Math.log1p(value - min) / Math.log1p(max - min) : (value - min) / (max - min)) * 1000;
 export const rangeValue = (position, min, max, logarithmic = false) => min + (logarithmic ? Math.expm1(position / 1000 * Math.log1p(max - min)) : position / 1000 * (max - min));
 
-function bindPopover(root, button, panel) {
-  const position = () => {
-    if (!panel.matches(':popover-open')) return;
-    const rect = button.getBoundingClientRect(), width = panel.offsetWidth, height = panel.offsetHeight;
-    panel.style.left = `${Math.max(8, Math.min(innerWidth - width - 8, rect.left))}px`;
-    panel.style.top = `${Math.max(8, Math.min(innerHeight - height - 8, rect.top >= height + 8 ? rect.top - height - 6 : rect.bottom + 6))}px`;
-  };
-  panel.addEventListener('toggle', position);
-  window.addEventListener('resize', position);
-  new ResizeObserver(position).observe(panel);
-  root.append(button, panel);
-}
+const RANGES = [
+  {id: 'hours', name: 'Hours', unit: 'UTC', keys: ['hourStart', 'hourEnd'], bounds: [0, 24]},
+  {id: 'accuracy', name: 'Accuracy', unit: 'm', keys: ['accuracyMin', 'accuracy'], unknown: 'accuracyUnknown', bounds: [0, 1000], logarithmic: true},
+  {id: 'speed', name: 'Speed', unit: 'km/h', keys: ['speedMin', 'speedMax'], unknown: 'speedUnknown', bounds: [0, 1000], logarithmic: true},
+  {id: 'altitude', name: 'Altitude', unit: 'm', keys: ['altitudeMin', 'altitudeMax'], unknown: 'altitudeUnknown', bounds: [-500, 9000]},
+];
+const CHOICES = [
+  {id: 'devices', name: 'Devices', key: 'device', all: 'All devices'},
+  {id: 'source', name: 'Source', key: 'source', all: 'All sources'},
+];
+const number = new Intl.NumberFormat('en', {maximumFractionDigits: 1});
+const precise = new Intl.NumberFormat('en', {maximumSignificantDigits: 3});
+const clock = hour => `${String(hour).padStart(2, '0')}:00`;
 
+// Every filter is a chip that opens a popover. `changed` re-queries the map,
+// `committed` saves preferences once an interaction settles.
 export function createFilters(root, initial, changed, committed) {
-  const configs = [
-    {id: 'hours', name: 'Hours', unit: 'UTC', minKey: 'hourStart', maxKey: 'hourEnd', bounds: [0, 24], hours: true},
-    {id: 'accuracy', name: 'Accuracy', unit: 'm', minKey: 'accuracyMin', maxKey: 'accuracy', unknown: 'accuracyUnknown', bounds: [0, 1000], logarithmic: true},
-    {id: 'track', name: 'Track quality'},
-    {id: 'speed', name: 'Speed', unit: 'km/h', minKey: 'speedMin', maxKey: 'speedMax', unknown: 'speedUnknown', bounds: [0, 1000], logarithmic: true},
-    {id: 'altitude', name: 'Altitude', unit: 'm', minKey: 'altitudeMin', maxKey: 'altitudeMax', unknown: 'altitudeUnknown', bounds: [-500, 9000]},
-    {id: 'devices', name: 'Devices', key: 'device', all: 'All devices'},
-    {id: 'source', name: 'Source', key: 'source', all: 'All sources'},
-  ];
   const values = {};
-  const number = new Intl.NumberFormat('en', {maximumFractionDigits: 1});
-  const clock = value => `${String(value).padStart(2, '0')}:00`;
-  const choiceControls = {};
-  let qualityControl;
-  function choiceFilter(config) {
-    const {id, name, key, all} = config;
-    values[key] = null;
-    const button = document.createElement('button'), panel = document.createElement('div');
-    button.type = 'button'; button.id = `filter-${id}`; button.className = 'filter-toggle'; button.hidden = true; button.setAttribute('popovertarget', `filter-${id}-panel`);
-    panel.id = `filter-${id}-panel`; panel.className = 'filter-popover'; panel.setAttribute('popover', 'auto'); panel.setAttribute('role', 'group'); panel.setAttribute('aria-label', name);
-    panel.innerHTML = `<div class="filter-title"><strong>${name}</strong><button type="button" data-reset>Reset</button></div><div class="filter-options" role="group" aria-label="${name} selection"></div>`;
-    const choices = panel.querySelector('.filter-options'); let items = [];
-    function paint() {
-      button.textContent = `${name} · ${items.find(item => item.id === values[key])?.label ?? 'All'}`;
-      button.classList.toggle('active', values[key] !== null);
-      for (const choice of choices.children) choice.setAttribute('aria-pressed', String(choice.choiceId === values[key]));
-    }
-    const select = value => { values[key] = value; paint(); changed(); committed(); };
-    panel.querySelector('[data-reset]').onclick = () => select(null);
-    bindPopover(root, button, panel);
-    choiceControls[id] = {set(next = []) {
-      if (panel.matches(':popover-open')) panel.hidePopover();
-      items = next; values[key] = null; choices.replaceChildren(); button.hidden = items.length < 2;
-      for (const item of [{id: null, label: all}, ...items]) {
-        const choice = document.createElement('button'); choice.type = 'button'; choice.className = 'filter-toggle'; choice.choiceId = item.id; choice.textContent = item.label;
-        if (item.count !== undefined) choice.title = `${number.format(item.count)} recorded locations`;
-        choice.onclick = () => select(item.id); choices.append(choice);
-      }
-      paint();
-    }};
-    choiceControls[id].set();
-    return {config, paint};
+  const apply = reason => { changed(reason); committed(); };
+
+  // The markup passed here is fixed; imported data only enters through textContent.
+  function popover(id, label, title, body) {
+    const panel = h('div', {id: `filter-${id}-panel`, className: 'filter-popover', popover: 'auto', role: 'group', 'aria-label': label});
+    const button = h('button', {id: `filter-${id}`, className: 'chip', popoverTargetElement: panel});
+    panel.innerHTML = `<div class="split"><strong>${title}</strong><button class="link" data-reset>Reset</button></div>${body}`;
+    const place = () => {
+      if (!panel.matches(':popover-open')) return;
+      const rect = button.getBoundingClientRect(), {offsetWidth: width, offsetHeight: height} = panel;
+      const top = rect.top >= height + 8 ? rect.top - height - 6 : rect.bottom + 6;
+      panel.style.left = `${clamp(rect.left, 8, innerWidth - width - 8)}px`;
+      panel.style.top = `${clamp(top, 8, innerHeight - height - 8)}px`;
+    };
+    panel.addEventListener('toggle', place);
+    addEventListener('resize', place);
+    new ResizeObserver(place).observe(panel);
+    return {button, panel, find: selector => panel.querySelector(selector), reset: handler => { panel.querySelector('[data-reset]').onclick = handler; }};
   }
-  function trackQuality(config) {
+
+  function rangeFilter(config) {
+    const {id, name, unit, keys: [minKey, maxKey], unknown, logarithmic} = config, hours = id === 'hours';
+    const lower = name.toLowerCase(), type = hours ? 'type="text" inputmode="numeric"' : 'type="number" step="any"';
+    const {button, panel, find, reset} = popover(id, `${name} range`, `${name} · ${unit}`, `
+      <div class="filter-values">
+        <label>From<input placeholder="Any" aria-label="Minimum ${lower}" ${type}></label>
+        <label>To<input placeholder="Any" aria-label="Maximum ${lower}" ${type}></label>
+      </div>
+      <div class="range">
+        <input type="range" min="0" max="${hours ? 24 : 1000}" aria-label="Minimum ${lower} slider">
+        <input type="range" min="0" max="${hours ? 24 : 1000}" aria-label="Maximum ${lower} slider">
+      </div>
+      ${unknown ? '<button class="chip" data-unknown>Include unknown</button>' : ''}`);
+    const fields = [...panel.querySelectorAll('.filter-values input')], sliders = [...panel.querySelectorAll('[type=range]')];
+    const track = find('.range'), toggle = find('[data-unknown]'), none = hours ? [0, 24] : [null, null];
+    button.title = `${name} range`;
+    values[minKey] = initial[minKey] ?? none[0];
+    values[maxKey] = initial[maxKey] ?? none[1];
+    // Accuracy stores "no limit" as 0 for the worker.
+    if (id === 'accuracy') { values[minKey] ||= null; values[maxKey] ||= null; }
+    if (unknown) values[unknown] = initial[unknown] !== false;
+
+    const bounds = () => [Math.min(config.bounds[0], values[minKey] ?? Infinity), Math.max(config.bounds[1], values[maxKey] ?? -Infinity)];
+    const format = value => hours ? clock(value) : value !== 0 && Math.abs(value) < 1 ? precise.format(value) : number.format(value);
+    function caption(low, high) {
+      if (low === none[0] && high === none[1]) return 'All';
+      if (hours) return `${clock(low)}–${clock(high)}`;
+      if (low === null) return `${id === 'accuracy' ? '<' : '≤'}${format(high)} ${unit}`;
+      if (high === null) return `≥${format(low)} ${unit}`;
+      return `${format(low)}–${format(high)} ${unit}`;
+    }
+    function paint() {
+      const [min, max] = bounds(), pair = [values[minKey] ?? min, values[maxKey] ?? max];
+      fields.forEach((field, i) => {
+        field.value = hours ? clock(pair[i]) : values[config.keys[i]] === null ? '' : Number(pair[i].toPrecision(6));
+      });
+      sliders.forEach((slider, i) => {
+        slider.value = hours ? pair[i] : rangePosition(pair[i], min, max, logarithmic);
+        slider.setAttribute('aria-valuetext', `${format(pair[i])} ${unit}`);
+      });
+      paintRange(track);
+      const text = caption(values[minKey], values[maxKey]), known = values[unknown] === false;
+      button.textContent = `${name} · ${text}${known ? ' · known' : ''}`;
+      button.classList.toggle('active', text !== 'All' || known);
+      toggle?.setAttribute('aria-pressed', String(values[unknown]));
+    }
+    function set(i, value, fromSlider = false) {
+      const [min, max] = bounds(), other = values[config.keys[1 - i]] ?? (i ? min : max), gap = hours ? 1 : 0;
+      if (hours) value = clamp(Math.round(value), 0, 24);
+      if (value !== null) value = i ? Math.max(other + gap, value) : Math.min(other - gap, value);
+      // A slider resting on its end means "no limit" rather than that exact value.
+      values[config.keys[i]] = !hours && fromSlider && (i ? value >= max : value <= min) ? null : value;
+      paint();
+      changed();
+    }
+    function parse(text) {
+      if (hours) return /^\d{1,2}(:00)?$/.test(text) && parseInt(text) <= 24 ? parseInt(text) : NaN;
+      if (text === '') return null;
+      const value = Number(text);
+      return id !== 'altitude' && value < 0 || Math.abs(value) > 1e6 ? NaN : value;
+    }
+    sliders.forEach((slider, i) => {
+      slider.oninput = () => set(i, hours ? Number(slider.value) : rangeValue(Number(slider.value), ...bounds(), logarithmic), true);
+      slider.onchange = committed;
+    });
+    fields.forEach((field, i) => {
+      field.onchange = () => {
+        const value = parse(field.value.trim());
+        if (Number.isNaN(value)) { paint(); return; }
+        set(i, value);
+        committed();
+      };
+    });
+    if (toggle) toggle.onclick = () => { values[unknown] = !values[unknown]; paint(); apply(); };
+    reset(() => {
+      [values[minKey], values[maxKey]] = none;
+      if (unknown) values[unknown] = true;
+      paint();
+      apply();
+    });
+    bindRange(track);
+    paint();
+    return {button, panel, paint, config};
+  }
+
+  function qualityFilter() {
+    const {button, panel, find, reset} = popover('track', 'Track quality', 'Track quality', `
+      <div class="seg" role="group" aria-label="Track quality mode">
+        <button data-mode="off">Off</button><button data-mode="outliers">Outliers</button><button data-mode="drift">GPS drift</button>
+      </div>
+      <label class="slider"><span></span><span class="range"><input type="range" step="1"></span><span class="filter-unit"><input type="number" step="1"> <span></span></span></label>
+      <p class="hint"></p><p class="hint" hidden></p>`);
+    const modes = [...panel.querySelectorAll('[data-mode]')], label = find('.slider span'), unit = find('.filter-unit span');
+    const slider = find('[type=range]'), field = find('[type=number]'), [hint, counter] = panel.querySelectorAll('.hint');
+    let excluded = null, classified = 0;
+    button.title = 'Remove outliers and distinguish stationary GPS noise from movement';
     values.trackMode = initial.trackMode ?? (initial.excludeOutliers ? 'outliers' : 'off');
     values.excludeOutliers = values.trackMode !== 'off';
     values.outlierTolerance = initial.outlierTolerance ?? DEFAULT_OUTLIER_TOLERANCE;
     values.driftWindow = initial.driftWindow ?? 60;
-    const button = document.createElement('button'), panel = document.createElement('div');
-    button.type = 'button'; button.className = 'filter-toggle'; button.id = 'filter-track'; button.setAttribute('popovertarget', 'filter-track-panel');
-    button.title = 'Remove outliers and distinguish stationary GPS noise from movement';
-    panel.id = 'filter-track-panel'; panel.className = 'filter-popover'; panel.setAttribute('popover', 'auto');
-    panel.setAttribute('role', 'group'); panel.setAttribute('aria-label', 'Track quality');
-    panel.innerHTML = `<div class="filter-title"><strong>Track quality</strong><button type="button" data-reset>Reset</button></div>
-      <div class="quality-modes" role="group" aria-label="Track quality mode"><button class="filter-toggle" type="button" data-track-mode="off">Off</button><button class="filter-toggle" type="button" data-track-mode="outliers">Outliers</button><button class="filter-toggle" type="button" data-track-mode="drift">GPS drift</button></div>
-      <div class="filter-values quality-values"><label><span data-label></span><input type="number" step="1"><span data-unit></span></label></div>
-      <input class="quality-slider" type="range" step="1"><p class="hint"></p><p class="hint" data-quality-count hidden></p>`;
-    const field = panel.querySelector('input[type=number]'), slider = panel.querySelector('input[type=range]');
-    const counter = panel.querySelector('[data-quality-count]'); let excluded = null, classified = 0;
-    function paint() {
-      const drift = values.trackMode === 'drift', value = drift ? values.driftWindow : values.outlierTolerance;
-      button.textContent = `Track quality · ${values.trackMode === 'off' ? 'Off' : drift ? `GPS drift · ${value}s` : `+${number.format(value)} km/h`}`;
-      button.classList.toggle('active', values.excludeOutliers);
-      for (const choice of panel.querySelectorAll('[data-track-mode]')) choice.setAttribute('aria-pressed', String(choice.dataset.trackMode === values.trackMode));
-      panel.querySelector('[data-label]').textContent = drift ? 'Context window' : 'Allowed speed spike';
-      panel.querySelector('[data-unit]').textContent = drift ? 's' : 'km/h';
-      panel.querySelector('.hint').textContent = drift ? 'Reduces stationary GPS noise and removes short outliers with the default allowance. Stationary speeds become 0; uncertain speeds become unknown.' : 'Filters speed spikes relative to nearby movement. Lower values are stricter.';
-      for (const input of [field, slider]) { input.min = drift ? 15 : 0; input.max = drift ? 600 : 200; input.value = value; input.disabled = values.trackMode === 'off'; }
-      field.setAttribute('aria-label', drift ? 'GPS drift context' : 'Allowed speed spike');
-      slider.setAttribute('aria-label', drift ? 'GPS drift context slider' : 'Allowed speed spike slider');
-      slider.setAttribute('aria-valuetext', drift ? `${value} seconds` : `${value} km/h above nearby movement`);
-      paintCount();
-    }
+
     function paintCount() {
       counter.hidden = excluded === null;
       counter.textContent = excluded === null ? '' : `${number.format(excluded)} outliers excluded.${values.trackMode === 'drift' ? ` ${number.format(classified)} speeds set to 0 or unknown, before the Speed filter.` : ''}`;
     }
-    const apply = () => { excluded = null; values.excludeOutliers = values.trackMode !== 'off'; paint(); changed('track'); committed(); };
-    for (const choice of panel.querySelectorAll('[data-track-mode]')) choice.onclick = () => { values.trackMode = choice.dataset.trackMode; apply(); };
-    const set = value => { excluded = null; if (values.trackMode === 'drift') values.driftWindow = Math.max(15, Math.min(600, Math.round(value))); else values.outlierTolerance = Math.max(0, Math.min(200, value)); };
+    function paint() {
+      const {trackMode} = values, drift = trackMode === 'drift', value = drift ? values.driftWindow : values.outlierTolerance;
+      button.textContent = `Track quality · ${trackMode === 'off' ? 'Off' : drift ? `GPS drift · ${value}s` : `+${number.format(value)} km/h`}`;
+      button.classList.toggle('active', trackMode !== 'off');
+      for (const mode of modes) mode.setAttribute('aria-pressed', String(mode.dataset.mode === trackMode));
+      label.textContent = drift ? 'Context window' : 'Allowed speed spike';
+      unit.textContent = drift ? 's' : 'km/h';
+      hint.textContent = drift
+        ? 'Reduces stationary GPS noise and removes short outliers with the default allowance. Stationary speeds become 0; uncertain speeds become unknown.'
+        : 'Filters speed spikes relative to nearby movement. Lower values are stricter.';
+      for (const input of [slider, field]) {
+        Object.assign(input, {min: drift ? 15 : 0, max: drift ? 600 : 200, value, disabled: trackMode === 'off'});
+      }
+      field.setAttribute('aria-label', label.textContent);
+      slider.setAttribute('aria-valuetext', drift ? `${value} seconds` : `${value} km/h above nearby movement`);
+      paintRange(slider.parentNode);
+      paintCount();
+    }
+    function set(value) {
+      excluded = null;
+      if (values.trackMode === 'drift') values.driftWindow = clamp(Math.round(value), 15, 600);
+      else values.outlierTolerance = clamp(value, 0, 200);
+    }
+    function update() {
+      excluded = null;
+      values.excludeOutliers = values.trackMode !== 'off';
+      paint();
+      apply('track');
+    }
+    for (const mode of modes) mode.onclick = () => { values.trackMode = mode.dataset.mode; update(); };
     slider.oninput = () => { set(Number(slider.value)); paint(); };
-    slider.onchange = () => { changed('track'); committed(); };
-    field.onchange = () => { if (!field.value.trim() || !Number.isFinite(Number(field.value))) { paint(); return; } set(Number(field.value)); apply(); };
-    panel.querySelector('[data-reset]').onclick = () => { values.trackMode = 'off'; values.outlierTolerance = DEFAULT_OUTLIER_TOLERANCE; values.driftWindow = 60; apply(); };
-    qualityControl = {set(count, speeds = 0) {
+    slider.onchange = () => apply('track');
+    field.onchange = () => {
+      if (!field.value.trim() || !Number.isFinite(Number(field.value))) { paint(); return; }
+      set(Number(field.value));
+      update();
+    };
+    reset(() => {
+      Object.assign(values, {trackMode: 'off', outlierTolerance: DEFAULT_OUTLIER_TOLERANCE, driftWindow: 60});
+      update();
+    });
+    paint();
+    return {button, panel, setEffect(count, speeds = 0) {
       count = Number.isInteger(count) && count >= 0 ? count : null;
       if (excluded === count && classified === speeds) return;
-      excluded = count; classified = speeds; paintCount();
+      excluded = count; classified = speeds;
+      paintCount();
     }};
-    bindPopover(root, button, panel); paint();
-    return {config, paint};
   }
-  const controls = configs.map(config => {
-    if (config.id === 'track') return trackQuality(config);
-    if (config.key) return choiceFilter(config);
-    const {id, name, minKey, maxKey, unknown, hours} = config;
-    values[minKey] = initial[minKey] ?? (hours ? 0 : null);
-    values[maxKey] = initial[maxKey] ?? (hours ? 24 : null);
-    if (id === 'accuracy') { values[minKey] ||= null; values[maxKey] ||= null; }
-    if (unknown) values[unknown] = initial[unknown] !== false;
-    const button = document.createElement('button'), panel = document.createElement('div');
-    button.type = 'button'; button.className = 'filter-toggle'; button.id = `filter-${id}`;
-    panel.id = `filter-${id}-panel`; panel.className = 'filter-popover'; panel.setAttribute('popover', 'auto');
-    panel.setAttribute('role', 'group'); panel.setAttribute('aria-label', `${name} range`);
-    button.setAttribute('popovertarget', panel.id);
-    // Fixed markup; imported data is only ever assigned through value/textContent.
-    panel.innerHTML = `<div class="filter-title"><strong>${name} · ${config.unit}</strong><button type="button" data-reset>Reset</button></div>
-      <div class="filter-values"><label>From<input data-bound="0" aria-label="Minimum ${name.toLowerCase()}" ${hours ? 'type="text" inputmode="numeric"' : 'type="number" step="any"'}></label><label>To<input data-bound="1" aria-label="Maximum ${name.toLowerCase()}" ${hours ? 'type="text" inputmode="numeric"' : 'type="number" step="any"'}></label></div>
-      <div class="dual-range"><input type="range" min="0" max="1000" step="1" aria-label="Minimum ${name.toLowerCase()} slider"><input type="range" min="0" max="1000" step="1" aria-label="Maximum ${name.toLowerCase()} slider"></div>`;
-    const fields = [...panel.querySelectorAll('[data-bound]')], sliders = [...panel.querySelectorAll('input[type=range]')], track = panel.querySelector('.dual-range');
-    if (hours) for (const slider of sliders) slider.max = 24;
-    let toggle;
-    if (unknown) {
-      toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'filter-toggle'; toggle.textContent = 'Include unknown';
-      toggle.onclick = () => { values[unknown] = !values[unknown]; paint(); changed(); committed(); };
-      panel.append(toggle);
-    }
-    const keys = [minKey, maxKey];
-    function bounds() {
-      return [Math.min(config.bounds[0], values[minKey] ?? Infinity), Math.max(config.bounds[1], values[maxKey] ?? -Infinity)];
-    }
+
+  function choiceFilter({id, name, key, all}) {
+    const {button, panel, find, reset} = popover(id, name, name, `<div class="chips" role="group" aria-label="${name} selection"></div>`);
+    const list = find('.chips');
+    let items = [];
     function paint() {
-      const [min, max] = bounds(), pair = [values[minKey] ?? min, values[maxKey] ?? max];
-      fields.forEach((field, i) => { field.value = hours ? clock(pair[i]) : values[keys[i]] === null ? '' : Number(pair[i].toPrecision(6)); field.placeholder = 'Any'; });
-      sliders.forEach((slider, i) => { slider.value = hours ? pair[i] : rangePosition(pair[i], min, max, config.logarithmic); slider.setAttribute('aria-valuetext', `${hours ? clock(pair[i]) : number.format(pair[i])} ${config.unit}`); });
-      paintRange(track);
-      const active = hours ? pair[0] !== 0 || pair[1] !== 24 : values[minKey] !== null || values[maxKey] !== null || values[unknown] === false;
-      const low = values[minKey], high = values[maxKey], format = value => hours ? clock(value) : value !== 0 && Math.abs(value) < 1 ? new Intl.NumberFormat('en', {maximumSignificantDigits: 3}).format(value) : number.format(value);
-      const caption = hours ? `${clock(low)}–${clock(high)}` : low === null && high === null ? 'All' : low === null ? `${id === 'accuracy' ? '<' : '≤'}${format(high)} ${config.unit}` : high === null ? `≥${format(low)} ${config.unit}` : `${format(low)}–${format(high)} ${config.unit}`;
-      button.textContent = `${name} · ${active ? caption : 'All'}${!hours && values[unknown] === false ? ' · known' : ''}`;
-      button.classList.toggle('active', active);
-      button.title = `${name} range`;
-      toggle?.setAttribute('aria-pressed', String(values[unknown]));
+      button.textContent = `${name} · ${items.find(item => item.id === values[key])?.label ?? 'All'}`;
+      button.classList.toggle('active', values[key] !== null);
+      [null, ...items.map(item => item.id)].forEach((choice, i) => list.children[i].setAttribute('aria-pressed', String(choice === values[key])));
     }
-    function set(i, value, slider = false) {
-      const [min, max] = bounds(), other = values[keys[1 - i]] ?? (i ? min : max);
-      if (hours) value = Math.max(0, Math.min(24, Math.round(value)));
-      if (value !== null) value = i ? Math.max(other + (hours ? 1 : 0), value) : Math.min(other - (hours ? 1 : 0), value);
-      values[keys[i]] = !hours && slider && (i ? value >= max : value <= min) ? null : value;
-      paint(); changed();
+    const select = choice => { values[key] = choice; paint(); apply(); };
+    reset(() => select(null));
+    function set(next = []) {
+      if (panel.matches(':popover-open')) panel.hidePopover();
+      items = next;
+      values[key] = null;
+      button.hidden = items.length < 2;
+      list.replaceChildren(...[{id: null, label: all}, ...items].map(item => h('button', {
+        className: 'chip', textContent: item.label, onclick: () => select(item.id),
+        title: item.count === undefined ? '' : `${number.format(item.count)} recorded locations`,
+      })));
+      paint();
     }
-    sliders.forEach((slider, i) => {
-      slider.oninput = () => { const [min, max] = bounds(); set(i, hours ? Number(slider.value) : rangeValue(Number(slider.value), min, max, config.logarithmic), true); };
-      slider.onchange = committed;
-    });
-    fields.forEach((field, i) => { field.onchange = () => {
-      const text = field.value.trim(), value = hours ? /^\d{1,2}(?::00)?$/.test(text) ? Number(text.split(':')[0]) : NaN : text === '' ? null : Number(text);
-      if (value !== null && (!Number.isFinite(value) || !hours && (id !== 'altitude' && value < 0 || Math.abs(value) > 1e6) || hours && (value < 0 || value > 24))) { paint(); return; }
-      set(i, value); committed();
-    }; });
-    panel.querySelector('[data-reset]').onclick = () => { values[minKey] = hours ? 0 : null; values[maxKey] = hours ? 24 : null; if (unknown) values[unknown] = true; paint(); changed(); committed(); };
-    bindPopover(root, button, panel); bindRange(track); paint();
-    return {config, paint};
-  });
+    set();
+    return {button, panel, set};
+  }
+
+  const [hours, accuracy, speed, altitude] = RANGES.map(config => rangeFilter({...config}));
+  const quality = qualityFilter(), [devices, source] = CHOICES.map(choiceFilter);
+  const ranges = [hours, accuracy, speed, altitude];
+  for (const {button, panel} of [hours, accuracy, quality, speed, altitude, devices, source]) root.append(button, panel);
+
   return {
-    setDevices: items => choiceControls.devices.set(items),
-    setSources: items => choiceControls.source.set(items),
-    setQualityEffect: (count, speeds) => qualityControl.set(count, speeds),
+    setDevices: devices.set,
+    setSources: source.set,
+    setQualityEffect: quality.setEffect,
     values: () => ({...values, accuracy: values.accuracy ?? 0, accuracyMin: values.accuracyMin ?? 0}),
-    setHours(start, end) { values.hourStart = start; values.hourEnd = end; controls[0].paint(); },
-    setBounds(ranges = {}) { for (const {config, paint} of controls) { const range = ranges[config.id]; if (range?.every(Number.isFinite)) { config.bounds = [Math.floor(range[0]), Math.max(Math.floor(range[0]) + 1, Math.ceil(range[1]))]; paint(); } } },
+    setHours(start, end) {
+      values.hourStart = start; values.hourEnd = end;
+      hours.paint();
+    },
+    // Widen each slider to the imported data, e.g. {speed: [0, 240]}.
+    setBounds(found = {}) {
+      for (const {config, paint} of ranges) {
+        const range = found[config.id];
+        if (!range?.every(Number.isFinite)) continue;
+        const low = Math.floor(range[0]);
+        config.bounds = [low, Math.max(low + 1, Math.ceil(range[1]))];
+        paint();
+      }
+    },
   };
 }

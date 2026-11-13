@@ -4,7 +4,7 @@ import {resizeWindow} from './timeline.mjs?v=43';
 const STORAGE_KEY = 'location-history.settings.v1';
 export const RADIUS_MIN = Object.freeze({heat: 8, hex: 2, points: 8, route: 8});
 const VIEW_DEFAULTS = Object.freeze({metric: 'records', palette: 'ember', radius: 24, intensity: 1, opacity: .85});
-const DEFAULTS = Object.freeze({basemap: 'dark', mode: 'heat', hourStart: 0, hourEnd: 24, accuracy: 0, accuracyMin: 0, accuracyUnknown: true, speedMin: null, speedMax: null, speedUnknown: true, altitudeMin: null, altitudeMax: null, altitudeUnknown: true, excludeOutliers: false, outlierTolerance: DEFAULT_OUTLIER_TOLERANCE, trackMode: 'off', driftWindow: 60, period: 'all', periodDay: null, dateRange: null});
+const DEFAULTS = Object.freeze({basemap: 'dark', mode: 'heat', hourStart: 0, hourEnd: 24, accuracy: 0, accuracyMin: 0, accuracyUnknown: true, speedMin: null, speedMax: null, speedUnknown: true, altitudeMin: null, altitudeMax: null, altitudeUnknown: true, excludeOutliers: false, outlierTolerance: DEFAULT_OUTLIER_TOLERANCE, trackMode: 'off', driftWindow: 60, period: 'all', periodDay: null, dateRange: null, timelineCollapsed: false});
 
 function validatedSettings(input, availableMaps) {
   const settings = {...DEFAULTS, views: Object.fromEntries(Object.keys(RADIUS_MIN).map(mode => [mode, {...VIEW_DEFAULTS}])), basemap: availableMaps.includes(DEFAULTS.basemap) ? DEFAULTS.basemap : availableMaps[0]};
@@ -12,6 +12,7 @@ function validatedSettings(input, availableMaps) {
   settings.views.route.smooth = false;
   settings.views.points.colorBy = settings.views.route.colorBy = 'time';
   if (!input || typeof input !== 'object' || Array.isArray(input)) return settings;
+  if (typeof input.timelineCollapsed === 'boolean') settings.timelineCollapsed = input.timelineCollapsed;
   for (const [key, values] of Object.entries({basemap: availableMaps, mode: Object.keys(RADIUS_MIN), period: ['all', '1', '7', '30', '90', '365', null]})) {
     if (values.includes(input[key])) settings[key] = input[key];
   }
@@ -26,7 +27,7 @@ function validatedSettings(input, availableMaps) {
     if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
     if (['points', 'route'].includes(mode) && ['time', 'speed', 'altitude'].includes(source.colorBy)) view.colorBy = source.colorBy;
     if (mode === 'route' && typeof source.smooth === 'boolean') view.smooth = source.smooth;
-    for (const [key, values] of Object.entries({metric: ['records', 'days', 'time'], palette: ['ember', 'ocean', 'spectral']})) if (values.includes(source[key])) view[key] = source[key];
+    for (const [key, values] of Object.entries({metric: ['records', 'days', 'time'], palette: ['ember', 'ocean', 'spectral', 'viridis', 'lava']})) if (values.includes(source[key])) view[key] = source[key];
     const sliders = [['radius', RADIUS_MIN[mode], 60, 1], ['intensity', .2, 3, .1], ['opacity', .1, 1, .05]];
     if (mode === 'route') sliders.push(['lineWidth', .5, 10, .5]);
     for (const [key, min, max, step] of sliders) {

@@ -36,6 +36,28 @@ test('Fit keeps usable space on short viewports and preserves dateline and singl
   }
 });
 
+test('Fit reserves the full open settings column on a fullscreen map without accumulating padding', () => {
+  const rect = value => ({getBoundingClientRect: () => value});
+  for (const width of [800, 1280, 1920]) {
+    const calls = [], map = {
+      getContainer: () => rect({left: 0, top: 0, right: width, bottom: 720, width, height: 720}),
+      getMaxZoom: () => 20, fitBounds: (bounds, options) => calls.push(options),
+    };
+    const overlays = {
+      heading: rect({left: 10, bottom: 58}), sidebar: rect({right: 450}),
+      timeline: rect({top: 501}), controls: rect({left: width - 46}),
+    };
+    const bounds = [[13, 52.5], [14, 52.5]];
+    fitHistoryBounds(map, bounds, overlays);
+    fitHistoryBounds(map, bounds, overlays);
+    assert.deepEqual(calls[1], calls[0]);
+    assert.deepEqual(calls[0].padding, {left: 462, right: 58, top: 24, bottom: 231});
+    assert.ok(width - calls[0].padding.left - calls[0].padding.right >= 280);
+    fitHistoryBounds(map, bounds, {...overlays, sidebar: null});
+    assert.deepEqual(calls[2].padding, {left: 24, right: 58, top: 70, bottom: 231});
+  }
+});
+
 test('Fit skips empty selections and hidden zero-size containers', () => {
   const map = {getContainer: () => ({getBoundingClientRect: () => ({width: 0, height: 0})}), fitBounds() { assert.fail('No camera work is needed'); }};
   fitHistoryBounds(map, null, {});

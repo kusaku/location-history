@@ -1,4 +1,4 @@
-import {DEFAULT_OUTLIER_TOLERANCE} from './data.mjs?v=42';
+import {DEFAULT_OUTLIER_TOLERANCE} from './data.mjs?v=46';
 import {h} from './dom.mjs?v=1';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -65,8 +65,8 @@ const RANGES = [
   {id: 'altitude', name: 'Altitude', unit: 'm', keys: ['altitudeMin', 'altitudeMax'], unknown: 'altitudeUnknown', bounds: [-500, 9000]},
 ];
 const CHOICES = [
-  {id: 'devices', name: 'Devices', key: 'device', all: 'All devices'},
-  {id: 'source', name: 'Source', key: 'source', all: 'All sources'},
+  {id: 'devices', name: 'Devices', key: 'device'},
+  {id: 'source', name: 'Sources', key: 'source'},
 ];
 const number = new Intl.NumberFormat('en', {maximumFractionDigits: 1});
 const precise = new Intl.NumberFormat('en', {maximumSignificantDigits: 3});
@@ -251,24 +251,38 @@ export function createFilters(root, initial, changed, committed) {
     }};
   }
 
-  function choiceFilter({id, name, key, all}) {
-    const {button, panel, find, reset} = popover(id, name, name, `<div class="chips" role="group" aria-label="${name} selection"></div>`);
+  function choiceFilter({id, name, key}) {
+    const {button, panel, find} = popover(id, name, name, `
+      <div class="seg" role="group" aria-label="${name} selection actions">
+        <button data-choice-action="all" aria-label="Select all ${name.toLowerCase()}">Select all</button>
+        <button data-choice-action="none" aria-label="Select no ${name.toLowerCase()}">None</button>
+        <button data-choice-action="invert" aria-label="Invert ${name.toLowerCase()} selection">Invert</button>
+      </div>
+      <div class="chips" role="group" aria-label="${name} selection"></div>`);
+    find('[data-reset]').remove();
     const list = find('.chips');
-    let items = [];
+    let items = [], selected = new Set();
     function paint() {
-      button.textContent = `${name} · ${items.find(item => item.id === values[key])?.label ?? 'All'}`;
-      button.classList.toggle('active', values[key] !== null);
-      [null, ...items.map(item => item.id)].forEach((choice, i) => list.children[i].setAttribute('aria-pressed', String(choice === values[key])));
+      const all = selected.size === items.length;
+      // A null selection keeps the all-items query fast; [] explicitly means none.
+      values[key] = all ? null : items.filter(item => selected.has(item.id)).map(item => item.id);
+      button.textContent = `${name} · ${all ? 'All' : !selected.size ? 'None' : selected.size === 1 ? items.find(item => selected.has(item.id)).label : `${selected.size}/${items.length}`}`;
+      button.classList.toggle('active', !all);
+      items.forEach((item, i) => list.children[i].setAttribute('aria-pressed', String(selected.has(item.id))));
+      find('[data-choice-action="all"]').disabled = all;
+      find('[data-choice-action="none"]').disabled = !selected.size;
     }
-    const select = choice => { values[key] = choice; paint(); apply(); };
-    reset(() => select(null));
-    function set(next = []) {
+    const update = () => { paint(); apply(); };
+    find('[data-choice-action="all"]').onclick = () => { selected = new Set(items.map(item => item.id)); update(); };
+    find('[data-choice-action="none"]').onclick = () => { selected.clear(); update(); };
+    find('[data-choice-action="invert"]').onclick = () => { selected = new Set(items.filter(item => !selected.has(item.id)).map(item => item.id)); update(); };
+    function set(next = [], wanted = null) {
       if (panel.matches(':popover-open')) panel.hidePopover();
       items = next;
-      values[key] = null;
+      selected = new Set(items.filter(item => wanted === null || wanted.includes(item.id)).map(item => item.id));
       button.hidden = items.length < 2;
-      list.replaceChildren(...[{id: null, label: all}, ...items].map(item => h('button', {
-        className: 'chip', textContent: item.label, onclick: () => select(item.id),
+      list.replaceChildren(...items.map(item => h('button', {
+        className: 'chip', textContent: item.label, onclick: () => { if (selected.has(item.id)) selected.delete(item.id); else selected.add(item.id); update(); },
         title: item.count === undefined ? '' : `${number.format(item.count)} recorded locations`,
       })));
       paint();

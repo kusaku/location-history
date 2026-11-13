@@ -9,7 +9,7 @@ export function createDeviceIndex(points) {
     return {groups: points.length ? [{id: 0, key: first, label, count: points.length, from: 0, to: points.length}] : [], order: null, positions: null,
       idAt: () => 0, labelAt: () => label,
       neighbor: (i, direction) => i + direction >= 0 && i + direction < points.length ? i + direction : -1,
-      ranges: (from, to, selected = null) => selected === null || selected === 0 ? [[from, to]] : [],
+      ranges: (from, to, selected = null) => selected === null || selected.has(0) ? [[from, to]] : [],
     };
   }
   const groups = [], byKey = new Map();
@@ -42,7 +42,7 @@ export function createDeviceIndex(points) {
       return deviceKey(points[next]) === deviceKey(points[i]) ? next : -1;
     },
     ranges(from, to, selected = null) {
-      return groups.filter(g => selected === null || selected === g.id).map(g => order ? [lower(from, g.from, g.to), lower(to, g.from, g.to)] : [from, to]);
+      return groups.filter(g => selected === null || selected.has(g.id)).map(g => order ? [lower(from, g.from, g.to), lower(to, g.from, g.to)] : [from, to]);
     },
   };
 }

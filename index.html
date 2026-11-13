@@ -10,8 +10,8 @@
   <link rel="canonical" href="https://kusaku.su/location-history/">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%238fe070'/%3E%3Cstop offset='1' stop-color='%233fae52'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='40' height='40' rx='11' fill='url(%23g)'/%3E%3Cg fill='none' stroke='%23071406' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 27c5 3 13 3 18 0M20 23s-7-5.4-7-10.5a7 7 0 0 1 14 0C27 17.6 20 23 20 23Z'/%3E%3Ccircle cx='20' cy='12.5' r='2.5'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.15.0/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="css/styles.css?v=84">
-  <script type="module" src="js/app.mjs?v=102"></script>
+  <link rel="stylesheet" href="css/styles.css?v=89">
+  <script type="module" src="js/app.mjs?v=108"></script>
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-J8N1Q1GVVB"></script>
   <script>
     window.dataLayer = window.dataLayer || [];
@@ -36,6 +36,8 @@
     <symbol id="i-hex" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5M12 12v10"/></symbol>
     <symbol id="i-points" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2"/><circle cx="17" cy="5" r="2"/><circle cx="12" cy="16" r="2"/><circle cx="20" cy="18" r="1"/><circle cx="3" cy="18" r="1"/></symbol>
     <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h9a4 4 0 0 1 0 8H8a3 3 0 0 0 0 6h9"/></symbol>
+    <symbol id="i-place" viewBox="0 0 24 24"><path d="M12 22S4 15 4 9a8 8 0 0 1 16 0c0 6-8 13-8 13Z"/><circle cx="12" cy="9" r="3"/></symbol>
+    <symbol id="i-frequent" viewBox="0 0 24 24"><path d="M3 6h5c5 0 3 12 8 12h5M3 12h5c5 0 3-6 8-6h5M3 18h5c5 0 3-6 8-6h5"/></symbol>
     <symbol id="i-fit" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-area" viewBox="0 0 24 24"><path d="M4 4h16v16H4z" stroke-dasharray="3 3"/><path d="m8 16 1-4 7-7 3 3-7 7-4 1z"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
@@ -54,6 +56,7 @@
     <div id="map" aria-label="Interactive location history map"></div>
 
     <div class="ui">
+      <div id="worker-status" class="worker-status" role="status" hidden><span id="worker-message">Updating…</span></div>
       <aside id="panel" class="panel">
         <header id="bar" class="bar">
           <a class="brand" href="./" aria-label="Location History home">
@@ -86,11 +89,13 @@
 
           <section aria-labelledby="view-title">
             <h3 id="view-title">Visualization</h3>
-            <div id="modes" class="seg tiles" role="group" aria-label="Visualization">
-              <button data-value="heat"><svg class="icon"><use href="#i-heat"/></svg>Heatmap</button>
-              <button data-value="hex"><svg class="icon"><use href="#i-hex"/></svg>Hexagons</button>
+            <div id="modes" class="seg" role="group" aria-label="Visualization">
               <button data-value="points"><svg class="icon"><use href="#i-points"/></svg>Points</button>
               <button data-value="route"><svg class="icon"><use href="#i-route"/></svg>Journeys</button>
+              <button data-value="frequent" title="Frequently travelled routes"><svg class="icon"><use href="#i-frequent"/></svg>Routes</button>
+              <button data-value="places" title="Stationary visits and recurring places"><svg class="icon"><use href="#i-place"/></svg>Places</button>
+              <button data-value="hex"><svg class="icon"><use href="#i-hex"/></svg>Hexagons</button>
+              <button data-value="heat"><svg class="icon"><use href="#i-heat"/></svg>Heatmap</button>
             </div>
             <p id="mode-description" class="hint"></p>
             <div class="field" data-modes="points route">
@@ -105,16 +110,17 @@
                 <button data-value="false">Straight</button><button data-value="true" title="Smooth the drawing; measurements use original locations.">Smooth</button>
               </div>
             </div>
-            <div class="field" data-modes="heat hex">
-              <span>Density of</span>
-              <div id="metric" class="seg" role="group" aria-label="Measure density by">
-                <button data-value="records" title="Recorded locations">Locations</button><button data-value="days" title="Distinct recorded days">Days</button><button data-value="time" title="Estimated stationary time">Time</button>
+            <div class="field" data-modes="heat hex places">
+              <span id="metric-label">Density of</span>
+              <div id="metric" class="seg" role="group" aria-label="Measure by">
+                <button data-value="records" data-modes="heat hex" title="Recorded locations">Locations</button><button data-value="days" data-modes="heat hex" title="Distinct recorded days">Days</button><button data-value="visits" data-modes="places">Visits</button><button data-value="time" title="Estimated stationary time">Time</button>
               </div>
             </div>
-            <p id="metric-note" class="hint" data-modes="heat hex"></p>
-            <label class="slider" data-modes="heat hex points"><span id="radius-label">Spread</span><span class="range"><input id="radius" type="range" min="8" max="60" step="1"></span><output></output></label>
+            <p id="metric-note" class="hint" data-modes="heat hex places"></p>
+            <label class="slider" data-modes="heat hex points places frequent"><span id="radius-label">Spread</span><span class="range"><input id="radius" type="range" min="8" max="60" step="1"></span><output></output></label>
+            <label class="slider" data-modes="places" title="Minimum length of each visit before grouping places"><span>Minimum stay</span><span class="range"><input id="minStay" type="range" min="1" max="120" step="1"></span><output></output></label>
             <label class="slider" data-modes="heat hex"><span>Intensity</span><span class="range"><input id="intensity" type="range" min="0.2" max="3" step="0.1"></span><output></output></label>
-            <label class="slider" data-modes="route"><span>Line thickness</span><span class="range"><input id="lineWidth" type="range" min="0.5" max="10" step="0.5"></span><output></output></label>
+            <label class="slider" data-modes="route frequent"><span id="line-width-label">Line thickness</span><span class="range"><input id="lineWidth" type="range" min="0.5" max="10" step="0.5"></span><output></output></label>
             <label class="slider"><span>Opacity</span><span class="range"><input id="opacity" type="range" min="0.1" max="1" step="0.05"></span><output></output></label>
             <div class="field">
               <span>Palette · <span id="palette-name"></span></span>
@@ -290,68 +296,73 @@
       <button id="close-guide" class="icon-button" aria-label="Close guide"><svg class="icon"><use href="#i-close"/></svg></button>
     </header>
     <div class="guide">
-      <p>Open an export, choose a view, then narrow the dates. All dates and hours use <b>UTC</b>. <span class="ctl"><svg class="icon"><use href="#i-sliders"/></svg>Settings</span> unfolds the top bar into the map settings.</p>
+      <p>All dates and hours use <b>UTC</b>. <span class="ctl"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>Map settings</span> opens the visualization and base-map controls.</p>
       <section>
-        <h3>Open your history</h3>
-        <p>Choose <span class="ctl"><svg class="icon"><use href="#i-upload"/></svg>Open location history</span> or drop files onto the map. Select several files together to merge them; exact duplicates are removed. A new import replaces the current history.</p>
-        <p>Google Takeout, phone Timeline exports and timestamped GeoJSON points are supported, including JSON.GZ. Extract ZIP archives first. Use <span class="ctl">Load sample</span> to try the public example.</p>
+        <h3>Open history</h3>
+        <p>Choose <span class="ctl"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Open location history</span> or drop files onto the map. Select several together to merge and deduplicate them. A new import replaces the loaded history.</p>
+        <p>Supports Timeline/Takeout JSON, timestamped GeoJSON points and <b>.gz</b> files. Unzip archives first. Try <span class="ctl">Load sample</span> without your own files. Imports allow up to five million locations, depending on available memory.</p>
         <details>
-          <summary>Export Google Timeline as JSON</summary>
-          <p>Export from the phone holding your history. Menu names may vary.</p>
+          <summary>How to export Google Timeline</summary>
+          <p>Use the phone that holds your history. Menu names can vary.</p>
           <dl>
             <dt>Android</dt>
-            <dd>System <b>Settings → Location → Location services → Timeline → Export Timeline data → Continue</b>. Choose a folder and save. <a href="https://support.google.com/maps/answer/6258979?co=GENIE.Platform%3DAndroid&amp;hl=en" target="_blank" rel="noopener noreferrer">Google’s instructions ↗</a></dd>
+            <dd>In the phone’s <b>Settings → Location → Location services → Timeline</b>, choose <b>Export Timeline data</b>. Continue, pick a folder and save. <a href="https://support.google.com/maps/answer/6258979?co=GENIE.Platform%3DAndroid&amp;hl=en" target="_blank" rel="noopener noreferrer">Android instructions ↗</a></dd>
             <dt>iPhone / iPad</dt>
-            <dd><b>Google Maps → Profile → Settings → Location &amp; Privacy → Export Timeline data → Save to Files</b>. <a href="https://support.google.com/maps/answer/6258979?co=GENIE.Platform%3DiOS&amp;hl=en" target="_blank" rel="noopener noreferrer">Google’s instructions ↗</a></dd>
-            <dt>Legacy Takeout</dt>
-            <dd>For older cloud history, open <a href="https://takeout.google.com/" target="_blank" rel="noopener noreferrer">Google Takeout ↗</a>, deselect all, select <b>Location History (Timeline)</b> if available, and export JSON. Extract the ZIP and open <b>Records.json</b>, <b>Location History.json</b> or the monthly semantic-history files. Phone-stored Timeline uses the exports above.</dd>
+            <dd>In <b>Google Maps → Profile → Settings → Location &amp; Privacy</b>, choose <b>Export Timeline data</b>, then save the JSON through <b>Save to Files</b>. <a href="https://support.google.com/maps/answer/6258979?co=GENIE.Platform%3DiOS&amp;hl=en" target="_blank" rel="noopener noreferrer">iPhone / iPad instructions ↗</a></dd>
+            <dt>Older Takeout history</dt>
+            <dd>If <a href="https://takeout.google.com/" target="_blank" rel="noopener noreferrer">Google Takeout ↗</a> still offers <b>Location History (Timeline)</b> for your account, export it as JSON. Unzip older archives and open <b>Records.json</b>, <b>Location History.json</b>, or the monthly history files. Use the phone export for on-device Timeline.</dd>
           </dl>
         </details>
+        <p>The indicator beside zoom shows loading and calculation progress. Percentages apply to the current stage.</p>
       </section>
       <section>
-        <h3>Choose a visualization</h3>
+        <h3>Choose a view</h3>
         <dl class="guide-modes">
-          <dt><span class="ctl"><svg class="icon"><use href="#i-heat"/></svg>Heatmap</span></dt><dd>Density of nearby locations. Adjust Spread, Intensity and Opacity.</dd>
-          <dt><span class="ctl"><svg class="icon"><use href="#i-hex"/></svg>Hexagons</span></dt><dd>Density by cell. Adjust Cell size; click a cell for Place history.</dd>
-          <dt><span class="ctl"><svg class="icon"><use href="#i-points"/></svg>Points</span></dt><dd>Individual locations. Click for details, an accuracy circle, and arrows to browse points.</dd>
-          <dt><span class="ctl"><svg class="icon"><use href="#i-route"/></svg>Journeys</span></dt><dd>Connected tracks. Choose <span class="ctl">Straight</span> or <span class="ctl">Smooth</span> and adjust line thickness. Long gaps and excluded hours break tracks.</dd>
+          <dt><span class="ctl"><svg class="icon" aria-hidden="true"><use href="#i-points"/></svg>Points</span></dt>
+          <dd>Click a recording for details and its accuracy circle. Popup arrows browse the previous/next recording.</dd>
+          <dt><span class="ctl"><svg class="icon" aria-hidden="true"><use href="#i-route"/></svg>Journeys</span></dt>
+          <dd>Connected tracks with <span class="ctl">Straight</span> or <span class="ctl">Smooth</span> lines and adjustable thickness.</dd>
+          <dt><span class="ctl"><svg class="icon" aria-hidden="true"><use href="#i-frequent"/></svg>Routes</span></dt>
+          <dd>Repeated travel corridors. Line width and colour show journey counts; <span class="ctl">Matching distance</span> groups nearby tracks.</dd>
+          <dt><span class="ctl"><svg class="icon" aria-hidden="true"><use href="#i-place"/></svg>Places</span></dt>
+          <dd>Recurring stops, sized by <span class="ctl">Time spent</span> or <span class="ctl">Visits</span>. Adjust <span class="ctl">Place radius</span> and <span class="ctl">Minimum stay</span>; click a circle for its history.</dd>
+          <dt><span class="ctl"><svg class="icon" aria-hidden="true"><use href="#i-hex"/></svg>Hexagons</span></dt>
+          <dd>Activity grouped in cells. Adjust <span class="ctl">Cell size</span>; click a cell for its history.</dd>
+          <dt><span class="ctl"><svg class="icon" aria-hidden="true"><use href="#i-heat"/></svg>Heatmap</span></dt>
+          <dd>Concentrations of activity, controlled by <span class="ctl">Spread</span> and <span class="ctl">Intensity</span>.</dd>
         </dl>
-        <p>Heatmap and Hexagons measure recorded locations, recorded days or estimated stationary time. Their colours show relative density in the current view.</p>
-        <p>Points and Journeys colour by <span class="ctl">Time</span>, <span class="ctl">Speed</span> or <span class="ctl">Altitude</span> using the selected palette. Grey means unknown. Large views show representative points; zoom in for detail. Smooth curves only change the drawing.</p>
+        <p>Colour Points and Journeys by <span class="ctl">Time</span>, <span class="ctl">Speed</span> or <span class="ctl">Altitude</span>. Grey means unknown; zoom in for more detail.</p>
+        <p>Heatmap and Hexagons measure locations, recorded days or estimated stationary time. Each view remembers its settings, including palette and opacity.</p>
       </section>
       <section>
-        <h3>Date window &amp; filters</h3>
+        <h3>Dates and filters</h3>
         <ul>
-          <li><span class="ctl"><svg class="icon"><use href="#i-collapse"/></svg>Collapse Date window</span> leaves the dates and navigation visible. Click again to expand; the choice is remembered.</li>
-          <li><span class="ctl">Day</span> <span class="ctl">Week</span> <span class="ctl">Month</span> <span class="ctl">Quarter</span> <span class="ctl">Year</span> resize and lock the window length. Drag either thumb to move the fixed window. Click the active period again to unlock it without changing dates; the thumbs then resize independently. <span class="ctl">All time</span> restores the full history and turns off when the range is narrowed.</li>
-          <li><span class="ctl"><svg class="icon"><use href="#i-left"/></svg></span> <span class="ctl"><svg class="icon"><use href="#i-right"/></svg></span> step by the selected period and <span class="ctl"><svg class="icon"><use href="#i-play"/></svg></span> plays the steps. Click a histogram bar to select its dates.</li>
-          <li><span class="ctl">Hours</span> <span class="ctl">Accuracy</span> <span class="ctl">Speed</span> <span class="ctl">Altitude</span> open range sliders and exact values. <span class="ctl">Reset</span> clears a filter. Unknown measurements stay included unless you disable <span class="ctl">Include unknown</span>.</li>
-          <li><span class="ctl">Devices</span> and <span class="ctl">Source</span> appear when several choices exist.</li>
+          <li>Enter dates, drag the two range thumbs, or click a histogram bar to select its dates.</li>
+          <li><span class="ctl">Day</span>, <span class="ctl">Week</span>, <span class="ctl">Month</span>, <span class="ctl">Quarter</span> and <span class="ctl">Year</span> lock the window length. Drag a thumb to move it. Click the active period again to unlock; <span class="ctl">All time</span> restores the full history.</li>
+          <li><span class="ctl"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg>Back</span> and <span class="ctl"><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg>Forward</span> move the window. <span class="ctl"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Play</span> advances automatically. Use <span class="ctl"><svg class="icon" aria-hidden="true"><use href="#i-collapse"/></svg>Collapse</span> to free map space.</li>
         </ul>
+        <p><span class="ctl">Hours</span>, <span class="ctl">Accuracy</span>, <span class="ctl">Speed</span> and <span class="ctl">Altitude</span> open range sliders and exact-value fields. <span class="ctl">Reset</span> clears a filter. Unknown values stay included unless you turn off <span class="ctl">Include unknown</span>.</p>
+        <p><span class="ctl">Track quality</span> offers <span class="ctl">Outliers</span> for implausible fixes and <span class="ctl">GPS drift</span> for stationary noise. <span class="ctl">Off</span> disables this filter.</p>
+        <p><span class="ctl">Devices</span> and <span class="ctl">Sources</span> appear when several are available. Select any combination, or use <span class="ctl">Select all</span>, <span class="ctl">None</span> and <span class="ctl">Invert</span>.</p>
+      </section>
+      <section>
+        <h3>Inspect a place</h3>
+        <p>Open a Places circle or hexagon, or use <span class="ctl"><svg class="icon" aria-hidden="true"><use href="#i-area"/></svg>Draw place area</span>. Click around the area, then choose <span class="ctl">Finish area</span>.</p>
+        <p>See visits, time in the area, track length and average/median speed. Switch between <span class="ctl">Calendar</span>, <span class="ctl">Stays</span> and <span class="ctl">By day</span>; table headings sort rows. Choose <span class="ctl">Current window</span> or <span class="ctl">All dates</span>. Other filters still apply.</p>
+        <p>Explore years, quarters, months, weeks or hours in the calendar. Click a day/hour to set Date window; choosing a day resets Hours. Point-popup dates and times work the same way.</p>
         <details>
-          <summary>Track quality</summary>
-          <p>Outliers are checked across sources within each device, before display filters. Journeys connects the remaining points when the movement is plausible.</p>
-          <dl>
-            <dt><span class="ctl">Off</span></dt><dd>Keep all locations.</dd>
-            <dt><span class="ctl">Outliers</span></dt><dd>Remove speed spikes relative to nearby movement. A lower allowance is stricter.</dd>
-            <dt><span class="ctl">GPS drift</span></dt><dd>Reduce stationary GPS noise and remove short outliers with the default allowance. Stationary speeds become 0; uncertain speeds become unknown. Context window sets how far to look for nearby recordings.</dd>
-          </dl>
+          <summary>Drawing shortcuts</summary>
+          <p><span class="ctl">Undo corner</span> removes the last corner; <kbd>Esc</kbd> cancels. Focus the map, pan with arrow keys, press <kbd>Space</kbd> to add its centre, and <kbd>Enter</kbd> to finish.</p>
         </details>
+        <p>Time, distance and speed are estimates affected by recording quality.</p>
       </section>
       <section>
-        <h3>Place history</h3>
-        <p>Click a hexagon or choose <span class="ctl"><svg class="icon"><use href="#i-area"/></svg>Draw place area</span>, click corners, then <span class="ctl">Finish area</span>. <span class="ctl">Undo corner</span> removes a corner; <kbd>Esc</kbd> cancels. For keyboard drawing, pan the map, press <kbd>Space</kbd> to add its centre and <kbd>Enter</kbd> to finish.</p>
-        <p>Switch between <span class="ctl">Calendar</span>, <span class="ctl">Stays</span> and <span class="ctl">By day</span>. The calendar has Year, Quarter, Month, Week and hourly Day views; tables sort by column. Choose <span class="ctl">Current window</span> or <span class="ctl">All dates</span>; the other filters still apply.</p>
-        <p>Track length counts only the parts inside the outline. Average and median speeds are weighted by time there, including known stops; unknown speeds are excluded.</p>
-        <p>Select a date to update Date window and reset Hours to the full day; select an hour for that hour only. This also works with a point’s date and time links. Stays separated by less than 15 minutes merge. Time and distance are estimates; sparse or inaccurate recordings limit precision. Altitude is the height recorded in the file.</p>
-      </section>
-      <section>
-        <h3>Maps &amp; privacy</h3>
-        <p>Choose Roads, Terrain, Satellite, Hybrid or Dark, then a provider. <span class="ctl"><svg class="icon"><use href="#i-fit"/></svg>Fit</span> fits the filtered history; in Journeys it fits connected tracks. The compass resets rotation and tilt where supported.</p>
-        <p>Files stay in browser memory. <span class="ctl">Clear</span> or reload removes them. Settings are saved; imported locations and the map camera are not. The selected map provider receives requests for the area you view.</p>
-        <p>Google Analytics and Yandex Metrica measure site usage. Yandex Session Replay hides the map and history controls. Map SDKs and jsDelivr also make network requests. Imports are limited to five million locations and available device memory.</p>
+        <h3>Maps and saved settings</h3>
+        <p>Choose a map style, then a provider. <span class="ctl"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg>Fit</span> shows the filtered history; the compass resets rotation and tilt where available.</p>
+        <p>Files stay in browser memory; <span class="ctl">Clear</span> or reloading removes them. Settings are saved, including device/source selections for the same files. Imported locations, selected areas and the map position are not saved.</p>
         <details>
-          <summary>Map providers: terms &amp; privacy</summary>
+          <summary>Privacy and map providers</summary>
+          <p>Map providers receive requests for the area you view. Google Analytics and Yandex Metrica measure site usage; Yandex session replay hides the map and history controls. Map SDKs and the CDN also make network requests.</p>
           <dl class="guide-links">
             <dt>Google Maps</dt>
             <dd><a href="https://www.google.com/help/terms_maps/" target="_blank" rel="noopener noreferrer" aria-label="Google Maps terms">Terms</a> <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" aria-label="Google privacy policy">Privacy</a></dd>

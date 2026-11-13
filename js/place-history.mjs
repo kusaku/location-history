@@ -1,5 +1,5 @@
-import {DAY, placePolygon} from './data.mjs?v=42';
-import {parseDay, formatDay, formatDateTime} from './timeline.mjs?v=43';
+import {DAY, placePolygon} from './data.mjs?v=46';
+import {parseDay, formatDay, formatDateTime} from './timeline.mjs?v=47';
 import {$, h, bindTabs, selectTab} from './dom.mjs?v=1';
 
 const HOUR = DAY / 24, WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -43,7 +43,7 @@ export function placeCalendarPeriod(anchor, view) {
 
 // Daily views reuse aggregate totals. Hourly views ask the indexed worker for
 // only the visible day/week, with one pending request and stale-result checks.
-export function createPlaceCalendar(select, requestHours = () => {}, windowStart) {
+export function createPlaceCalendar(select, requestHours = () => {}, windowStart, preferences = {}, changed = () => {}) {
   let days = new Map(), scope = null, anchor = null, active = true, revision = 0;
   let hourId = 0, hourPending = null, hourWanted = null, hourKey = null, hours = [], hourError = '';
   const detail = text => { $('place-calendar-detail').textContent = text; };
@@ -52,11 +52,14 @@ export function createPlaceCalendar(select, requestHours = () => {}, windowStart
   const clamp = value => Math.max(scope.historyStart, Math.min(scope.historyEnd, value));
   const firstDay = () => clamp(dayOf(windowStart?.() ?? scope.start));
   const outside = day => day < scope.start || day > scope.end;
+  if (preferences.calendarView) $('place-calendar-view').value = preferences.calendarView;
+  if (preferences.calendarMetric) $('place-calendar-metric').value = preferences.calendarMetric;
 
   function navigate(direction) {
     const view = kind(), next = +stepPeriod(new Date(placeCalendarPeriod(anchor, view).start), view, direction);
     anchor = clamp(direction < 0 ? placeCalendarPeriod(next, view).end : next);
     render();
+    changed();
   }
   // One tab stop per grid; arrows skip disabled cells.
   function keyboard(cells, right, down = 1) {
@@ -190,6 +193,7 @@ export function createPlaceCalendar(select, requestHours = () => {}, windowStart
   }
   function render() {
     if (!scope || !active) return;
+    preferences.calendarAnchor = dayOf(anchor);
     const view = kind(), period = placeCalendarPeriod(anchor, view);
     const metric = $('place-calendar-metric').value === 'minutes' ? 'minutes' : 'count';
     detail('Select a day/hour to filter the map · UTC. Arrow keys navigate.');
@@ -220,8 +224,10 @@ export function createPlaceCalendar(select, requestHours = () => {}, windowStart
     if (raw !== '' && Number.isInteger(value) && (commit || value >= min && value <= max)) {
       anchor = clamp(Date.UTC(Math.max(min, Math.min(max, value)), 0, 1));
       $('place-calendar-view').value = 'year';
+      preferences.calendarView = 'year';
       render();
     } else if (commit) render();
+    if (commit) changed();
   }
   $('place-calendar-previous').onclick = () => navigate(-1);
   $('place-calendar-next').onclick = () => navigate(1);
@@ -231,18 +237,21 @@ export function createPlaceCalendar(select, requestHours = () => {}, windowStart
     const at = parseDay($('place-calendar-anchor').value);
     if (Number.isFinite(at)) anchor = clamp(at);
     render();
+    changed();
   };
   $('place-calendar-view').onchange = () => {
+    preferences.calendarView = kind();
     if (scope) anchor = firstDay();
     render();
+    changed();
   };
-  $('place-calendar-metric').onchange = render;
+  $('place-calendar-metric').onchange = () => { preferences.calendarMetric = $('place-calendar-metric').value; render(); changed(); };
   return {
     setRows(rows, {start, end, historyStart = start, historyEnd = end}) {
       days = new Map(rows.map(entry => [entry.start, entry]));
       scope = {start: dayOf(start), end: dayOf(end), historyStart: dayOf(historyStart), historyEnd: dayOf(historyEnd)};
       revision++;
-      anchor ??= firstDay();
+      anchor = clamp(anchor ?? preferences.calendarAnchor ?? firstDay());
       render();
     },
     setActive(value) { active = value; render(); },
@@ -269,13 +278,15 @@ export function createPlaceCalendar(select, requestHours = () => {}, windowStart
 
 // Keep every result available, while rendering at most 100 rows per table.
 // Sorting applies to the complete numeric data, never the formatted page.
-export function createPlaceTable(id, columns, select) {
+export function createPlaceTable(id, columns, select, preferences = {}, changed = () => {}) {
   const pageSize = 100;
-  let rows = [], page = 0, key = 'start', direction = -1;
+  let rows = [], page = 0, key = preferences.key ?? 'start', direction = preferences.direction ?? -1;
   const headings = columns.map(column => h('th', {scope: 'col'}, h('button', {textContent: column.label, onclick() {
     direction = key === column.key ? -direction : -1;
     key = column.key;
+    Object.assign(preferences, {key, direction});
     show(0);
+    changed();
   }})));
   function render() {
     columns.forEach((column, i) => {
@@ -310,8 +321,8 @@ const MARK = '#fff';
 
 // Drawing and the optional panel share one source. Personal selections stay in
 // memory; only their aggregate statistics cross back from the data worker.
-export function createPlaceHistory({map, report, options, send, selectDates, status}) {
-  let area = null, corners = [], drawing = false, allDates = false, zoomEnabled = false;
+export function createPlaceHistory({map, report, options, send, selectDates, status, preferences = {}, changed = () => {}}) {
+  let area = null, corners = [], drawing = false, allDates = preferences.allDates ?? false, zoomEnabled = false;
   let requestId = 0, pending = false, dirty = false, lastKey = null, ignoreClickUntil = 0;
   const panel = $('place-history');
   // "All dates" covers the whole history; otherwise follow the map's date window.
@@ -324,15 +335,15 @@ export function createPlaceHistory({map, report, options, send, selectDates, sta
     selectDates(dayOf(entry.start), dayOf(last) + DAY - 1, entry.hour);
     refresh();
   }
-  const calendar = createPlaceCalendar(selectRow, ({id, start, end}) => send({type: 'place-hours', id, area, options: {...options(), start, end}}), () => options().start);
+  const calendar = createPlaceCalendar(selectRow, ({id, start, end}) => send({type: 'place-hours', id, area, options: {...options(), start, end}}), () => options().start, preferences, changed);
   const stays = createPlaceTable('place-visits', [
     {key: 'start', label: 'From (UTC)', format: formatDateTime}, {key: 'end', label: 'To (UTC)', format: formatDateTime},
     {key: 'count', label: 'Locations', format: count}, {key: 'minutes', label: 'Duration', format: duration},
-  ], selectRow);
+  ], selectRow, preferences.stays, changed);
   const daily = createPlaceTable('place-daily', [
     {key: 'start', label: 'Date (UTC)', format: formatDay}, {key: 'count', label: 'Locations', format: count},
     {key: 'minutes', label: 'Duration', format: duration},
-  ], selectRow);
+  ], selectRow, preferences.daily, changed);
 
   function paintArea() {
     const source = map.getSource('place-selection');
@@ -470,16 +481,27 @@ export function createPlaceHistory({map, report, options, send, selectDates, sta
   $('place-close').onclick = close;
   $('place-finish').onclick = finish;
   $('place-undo').onclick = undoCorner;
-  for (const button of $('place-scope').children) button.onclick = () => {
-    allDates = button.dataset.scope === 'all';
-    for (const other of $('place-scope').children) other.setAttribute('aria-pressed', String(other === button));
-    refresh();
-  };
-  bindTabs($('place-views'), tab => {
+  for (const button of $('place-scope').children) {
+    button.setAttribute('aria-pressed', String((button.dataset.scope === 'all') === allDates));
+    button.onclick = () => {
+      allDates = button.dataset.scope === 'all';
+      preferences.allDates = allDates;
+      for (const other of $('place-scope').children) other.setAttribute('aria-pressed', String(other === button));
+      refresh();
+      changed();
+    };
+  }
+  const showTab = tab => {
     selectTab($('place-views'), tab);
     for (const {dataset: {view}} of $('place-views').children) $(`place-view-${view}`).hidden = view !== tab.dataset.view;
     calendar.setActive(tab.dataset.view === 'calendar');
+  };
+  bindTabs($('place-views'), tab => {
+    preferences.tab = tab.dataset.view;
+    showTab(tab);
+    changed();
   });
+  showTab([...$('place-views').children].find(tab => tab.dataset.view === preferences.tab) ?? $('place-views').children[0]);
   map.on('dblclick', event => {
     if (!drawing && Date.now() >= ignoreClickUntil) return;
     event.preventDefault();

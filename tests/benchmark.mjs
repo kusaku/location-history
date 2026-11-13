@@ -52,9 +52,20 @@ const cases = [
   ['journeys_city_detail', {mode: 'route', zoom: 16, viewport: [13.34, 52.44, 13.35, 52.45]}],
   ['journeys_speed_city_detail', {mode: 'route', colorBy: 'speed', zoom: 16, viewport: [13.34, 52.44, 13.35, 52.45]}],
 ];
+if (!revision) cases.push(
+  ['places', {mode: 'places', radius: 100, metric: 'time', viewport: [-180, -85, 180, 85]}],
+  ['places_city', {mode: 'places', radius: 100, metric: 'visits', viewport: [13.2, 52.3, 13.7, 52.7]}],
+  ['places_minimum_stay', {mode: 'places', radius: 100, metric: 'time', minStay: 30, viewport: [-180, -85, 180, 85]}],
+  ['frequent_routes', {mode: 'frequent', radius: 100, viewport: [-180, -85, 180, 85]}],
+  ['frequent_routes_city', {mode: 'frequent', radius: 100, viewport: [13.2, 52.3, 13.7, 52.7]}],
+);
 if (data.createHistoryQuery) cases.push(['gps_drift', {mode: 'points', colorBy: 'speed', trackMode: 'drift', viewport: [-10, 40, 35, 65]}]);
 // Older revisions name outlier exclusion excludeJumps.
 if (data.outlierFlags || data.jumpFlags) cases.push(['exclude_outliers', {mode: 'heat', excludeOutliers: true, excludeJumps: true, zoom: 5, viewport: [-10, 40, 35, 65]}]);
+if (!revision && query.devices?.length > 1 && query.sources?.length > 1) cases.push(
+  ['device_source_subset', {mode: 'heat', device: query.devices.slice(0, 2).map(item => item.id), source: query.sources.slice(0, 2).map(item => item.id), zoom: 5, viewport: [-10, 40, 35, 65]}],
+  ['empty_sources', {mode: 'heat', source: [], zoom: 5, viewport: [-10, 40, 35, 65]}],
+);
 for (const [name, options] of cases) {
   const times = []; let result;
   for (let i = 0; i < 4; i++) {
@@ -62,7 +73,7 @@ for (const [name, options] of cases) {
     const begin = performance.now(); result = query({...options, viewport});
     times.push(performance.now() - begin);
   }
-  const geometry = options.mode === 'route' ? result.routes : options.mode === 'points' ? result.dots : result.density;
+  const geometry = ['route', 'frequent'].includes(options.mode) ? result.routes : options.mode === 'points' ? result.dots : result.density;
   const digest = createHash('sha256').update(JSON.stringify({...geometry, features: geometry.features.map(({id, properties, ...feature}) => { const {cell, ...values} = properties; return {type: feature.type, properties: values, geometry: feature.geometry}; })})).digest('hex').slice(0, 16);
   const median = times.slice(1).sort((a, b) => a - b)[1];
   console.log(JSON.stringify({case: name, firstQueryMs: +times[0].toFixed(2), medianPanMs: +median.toFixed(2), count: result.count, visible: result.visible, days: result.days, km: result.km, features: geometry.features.length, digest, peakRssMiB: Math.round(process.resourceUsage().maxRSS / 1024)}));

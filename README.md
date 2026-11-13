@@ -1,12 +1,12 @@
 # Location History
 
-Explore your Google Timeline location history in the browser: heatmaps, hexagon density, individual points and journeys, with date, measurement and track-quality filters. Your files are processed on your device and never uploaded.
+Explore Google Timeline exports as points, journeys, places, repeated routes and density maps, with date, measurement and track-quality filters. Your files are processed on your device and never uploaded.
 
 **[Open the app](https://kusaku.su/location-history/)**, then choose **Load sample** to try it without your own data.
 
 ## Features
 
-- **Four views:** Heatmap, Hexagons, Points and Journeys. Points and Journeys are coloured by time, speed or altitude; journeys can be drawn straight or smoothed.
+- **Six views:** Points, Journeys, Routes, Places, Hexagons and Heatmap. Points and Journeys colour by time, speed or altitude. Places group stationary visits; frequent corridors count journeys instead of recordings.
 - **Date window:** a histogram, playback and UTC hours. Day to Year buttons lock the window length; click the active period again to unlock it. All time restores the full history.
 - **Filters:** accuracy, speed, altitude, device and recording source.
 - **Track quality:** remove outliers, or also suppress stationary GPS drift.
@@ -25,7 +25,7 @@ The in-app **Guide** explains how to export your Timeline and how each control w
 
 ## Privacy
 
-Imported files are read in a Web Worker and stay in browser memory until you choose **Clear** or reload the page. Only display preferences are saved, in local storage. Map providers receive tile requests for the area you view. The hosted site uses Google Analytics and Yandex Metrica; Yandex session replay hides the map and history controls.
+Imported files are read in a Web Worker and stay in browser memory until you choose **Clear** or reload the page. Display, filter and panel preferences are saved in local storage; device/source selections restore when reopening the same files. Imported locations, selected areas and the map camera are not saved. Map providers receive tile requests for the area you view. The hosted site uses Google Analytics and Yandex Metrica; Yandex session replay hides the map and history controls.
 
 ## Run locally
 

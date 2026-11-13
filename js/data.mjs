@@ -1,5 +1,5 @@
 // Pure import and geospatial functions shared by the worker and Node tests.
-import {createDeviceIndex, deviceKey, SOURCE_NAMES} from './devices.mjs?v=1';
+import {createDeviceIndex, deviceKey, SOURCE_NAMES} from './devices.mjs?v=2';
 export const DAY = 86_400_000;
 export const SPEED_STOPS = Object.freeze([0, 5, 20, 50, 130, 1000]);
 export const SPEED_UNKNOWN = '#8b929a';
@@ -589,6 +589,446 @@ export function placePolygon(coordinates) {
   return {type: 'Polygon', coordinates: [[...ring, ring[0]]]};
 }
 
+const STOP_TIME = 5 * 60_000, RECORDING_GAP = 15 * 60_000;
+// A fixed anchor bounds a stay: a slowly moving anchor would absorb a walk.
+// Coalesce coverage as we scan, keeping intervals per stay, never per location.
+function detectStays(points, at, begin, finish, radius, emit, minimum = STOP_TIME) {
+  let anchor = null, previous = null, first = 0, last = 0, covered = -Infinity, intervals = [];
+  const add = (from, until) => {
+    if (until <= from) return;
+    const tail = intervals.at(-1);
+    if (tail && from <= tail[1]) tail[1] = Math.max(tail[1], until);
+    else intervals.push([from, until]);
+    covered = Math.max(covered, until);
+  };
+  const flush = (exit = Infinity, outside = false) => {
+    // preparePoints infers short durations from the next nearby fix. A fix
+    // outside this smaller stay radius cannot establish that final interval.
+    if (outside && previous.stream?.source !== -1 && previous.duration <= 30 * 60_000 && previous.t + previous.duration === exit) exit = previous.t;
+    let duration = 0;
+    for (const span of intervals) { span[1] = Math.min(span[1], exit); duration += Math.max(0, span[1] - span[0]); }
+    if (duration >= minimum) emit({lon: anchor.lon, lat: anchor.lat, first, last, intervals: intervals.filter(([a, b]) => b > a)});
+    anchor = previous = null; intervals = []; covered = -Infinity;
+  };
+  for (let position = begin; position < finish; position++) {
+    const i = at(position);
+    if (i < 0) continue;
+    const p = points[i];
+    if (anchor) {
+      const outside = distance(anchor, p) * 1000 > radius;
+      if (p.t < previous.t || p.t - Math.max(previous.t, covered) >= RECORDING_GAP || outside) flush(p.t, outside);
+    }
+    if (!anchor) { anchor = p; first = position; }
+    else if (p.t - previous.t < RECORDING_GAP) add(previous.t, p.t);
+    add(p.t, p.t + p.duration);
+    previous = p; last = position;
+  }
+  if (anchor) flush();
+}
+
+function groupedPlaces(points, ranges, at, radius, options, minimum, progress) {
+  progress?.('Finding stops');
+  const grid = new Map(); let places = [];
+  // Visit spans keep the observations available for two passes without storing
+  // another index per point. Windows between fixes use the stay's context.
+  const eachPoint = (first, last, emit) => {
+    let count = 0;
+    for (let position = first; position <= last; position++) {
+      const i = at(position);
+      if (i < 0) continue;
+      const p = points[i];
+      if (selectedMillis(p.t, p.t + Math.max(1, p.duration), options) <= 0) continue;
+      emit(p); count++;
+    }
+    if (!count) for (let position = first; position <= last; position++) {
+      const i = at(position);
+      if (i >= 0) { emit(points[i]); count++; }
+    }
+    return count;
+  };
+  // Three-dimensional sphere cells also work near the poles and date line.
+  const keyAt = (p, metres = radius) => {
+    const scale = 6_371_000 / metres, lat = p.lat * rad, lon = p.lon * rad;
+    return [Math.floor(scale * Math.cos(lat) * Math.cos(lon)), Math.floor(scale * Math.cos(lat) * Math.sin(lon)), Math.floor(scale * Math.sin(lat))];
+  };
+  const add = stay => {
+    const intervals = stay.intervals.filter(([a, b]) => selectedMillis(a, b, options) > 0);
+    if (!intervals.length) return;
+    const [x, y, z] = keyAt(stay);
+    let nearest = null, separation = radius;
+    for (let a = x - 1; a <= x + 1; a++) for (let b = y - 1; b <= y + 1; b++) for (let c = z - 1; c <= z + 1; c++) {
+      for (const place of grid.get(`${a}:${b}:${c}`) ?? []) {
+        const d = distance(place, stay) * 1000;
+        if (d <= separation) { nearest = place; separation = d; }
+      }
+    }
+    if (!nearest) {
+      nearest = {lon: stay.lon, lat: stay.lat, x: 0, y: 0, z: 0, count: 0, intervals: [], stays: []}; places.push(nearest);
+      const key = `${x}:${y}:${z}`;
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(nearest);
+    }
+    // Sum unit vectors, so the centroid also works across the date line and
+    // near the poles. Keep the grouping anchor fixed until all visits are added.
+    nearest.count += eachPoint(stay.first, stay.last, p => {
+      const lat = p.lat * rad, lon = p.lon * rad, cos = Math.cos(lat);
+      nearest.x += cos * Math.cos(lon); nearest.y += cos * Math.sin(lon); nearest.z += Math.sin(lat);
+    });
+    for (const span of intervals) nearest.intervals.push(span);
+    nearest.stays.push([intervals[0][0], intervals.at(-1)[1], stay.first, stay.last]);
+  };
+  for (const [begin, finish] of ranges) detectStays(points, at, begin, finish, radius, add, minimum);
+  progress?.('Grouping places');
+  // Merge connected centres within two detection radii. Keep each pass's
+  // coordinates fixed so A–B–C chains join even after A and B have merged.
+  // Recheck the new centroids: they can bring previously separate groups close.
+  const root = place => place.parent ? place.parent = root(place.parent) : place;
+  let previous;
+  do {
+    previous = places.length;
+    grid.clear();
+    for (const place of places) {
+      place.lon = Math.atan2(place.y, place.x) / rad;
+      place.lat = Math.atan2(place.z, Math.hypot(place.x, place.y)) / rad;
+    }
+    for (const place of places) {
+      const [x, y, z] = keyAt(place, 2 * radius);
+      for (let a = x - 1; a <= x + 1; a++) for (let b = y - 1; b <= y + 1; b++) for (let c = z - 1; c <= z + 1; c++) {
+        for (const other of grid.get(`${a}:${b}:${c}`) ?? []) {
+          let into = root(place), from = root(other);
+          if (into === from || distance(place, other) * 1000 >= 2 * radius) continue;
+          // Smaller components join larger ones, keeping tree depth and copies bounded.
+          if (into.count < from.count) [into, from] = [from, into];
+          from.parent = into;
+          into.x += from.x; into.y += from.y; into.z += from.z; into.count += from.count;
+          for (const span of from.intervals) into.intervals.push(span);
+          for (const stay of from.stays) into.stays.push(stay);
+        }
+      }
+      const key = `${x}:${y}:${z}`;
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(place);
+    }
+    places = places.filter(place => !place.parent);
+  } while (places.length < previous);
+  let distances = new Float64Array(0);
+  const features = places.map((place, index) => {
+    if ((index & 63) === 0) progress?.('Measuring places', index, places.length);
+    if (distances.length < place.count) distances = new Float64Array(place.count);
+    let count = 0;
+    for (const [, , first, last] of place.stays) eachPoint(first, last, p => { distances[count++] = distance(place, p) * 1000; });
+    const percentile = distances.subarray(0, count).sort()[Math.ceil(count * .95) - 1];
+    // The 64-sided outline needs 0.12% padding to contain its target circle.
+    const areaRadius = Math.max(1, percentile) / Math.cos(Math.PI / 64);
+    let minutes = 0, until = -Infinity, visits = 0, lastVisit = -Infinity;
+    for (const [a, b] of place.intervals.sort((a, b) => a[0] - b[0])) {
+      minutes += selectedMillis(Math.max(a, until), b, options) / 60_000; until = Math.max(until, b);
+    }
+    for (const [a, b] of place.stays.sort((a, b) => a[0] - b[0])) {
+      if (a - lastVisit >= RECORDING_GAP) visits++;
+      lastVisit = Math.max(lastVisit, b);
+    }
+    return {type: 'Feature', properties: {cell: `place:${index}:${radius}`, minutes, visits, areaRadius}, geometry: {type: 'Point', coordinates: [place.lon, place.lat]}};
+  });
+  progress?.('Measuring places', places.length, places.length);
+  return {features, bounds: wrappedBounds(places), radius};
+}
+
+// A small bounding-box tree, built lazily. Binary batches let the same index
+// accept representative paths without rebuilding the complete tree per trip.
+// A truthy visit result stops the search as soon as a suitable edge is found.
+function corridorIndex() {
+  let pending = [], stamp = 0; const roots = [], seen = new Map(), stack = [], tail = {};
+  const build = edges => {
+    let west = Infinity, east = -Infinity, north = Infinity, south = -Infinity;
+    for (const e of edges) { west = Math.min(west, e.ax, e.bx); east = Math.max(east, e.ax, e.bx); north = Math.min(north, e.ay, e.by); south = Math.max(south, e.ay, e.by); }
+    const node = {west, east, north, south};
+    if (edges.length <= 12) node.edges = edges;
+    else {
+      const x = east - west > south - north;
+      edges.sort((a, b) => x ? a.ax + a.bx - b.ax - b.bx : a.ay + a.by - b.ay - b.by);
+      const middle = edges.length >>> 1;
+      node.left = build(edges.slice(0, middle)); node.right = build(edges.slice(middle));
+    }
+    return node;
+  };
+  return {
+    add(edge) {
+      // Index long diagonals in short pieces; keep their original geometry and
+      // visit the original edge only once. Broad boxes otherwise overlap whole
+      // cities and defeat the tree, especially with years of driving records.
+      const steps = Math.ceil(Math.max(Math.abs(edge.dx), Math.abs(edge.dy)) * 16384);
+      if (steps <= 1) { pending.push(edge); return; }
+      for (let i = 0; i < steps; i++) pending.push({
+        ax: edge.ax + edge.dx * i / steps, ay: edge.ay + edge.dy * i / steps,
+        bx: edge.ax + edge.dx * (i + 1) / steps, by: edge.ay + edge.dy * (i + 1) / steps,
+        edge,
+      });
+    },
+    search(edge, pad, visit) {
+      stamp++;
+      if (pending.length >= 128) {
+        let edges = pending, level = Math.ceil(Math.log2(edges.length)); pending = [];
+        while (roots[level]) { edges = edges.concat(roots[level].edges); roots[level++] = null; }
+        roots[level] = {edges, node: build(edges)};
+      }
+      const west = Math.min(edge.ax, edge.bx) - pad, east = Math.max(edge.ax, edge.bx) + pad;
+      const north = Math.min(edge.ay, edge.by) - pad, south = Math.max(edge.ay, edge.by) + pad;
+      // A diagonal's bounding box can include an entire city. Project each
+      // candidate box onto its normal to reject boxes outside the travel strip.
+      const nx = -edge.dy, ny = edge.dx, origin = nx * edge.ax + ny * edge.ay, reach = pad * Math.sqrt(edge.l2);
+      const outside = (west, east, north, south) =>
+        nx * (nx >= 0 ? west : east) + ny * (ny >= 0 ? north : south) > origin + reach ||
+        nx * (nx >= 0 ? east : west) + ny * (ny >= 0 ? south : north) < origin - reach;
+      // Reuse an explicit traversal stack instead of allocating recursive
+      // visitors for every probe. Pending edges are visited after indexed roots.
+      stack.length = 0; tail.edges = pending; stack.push(tail);
+      for (let i = roots.length - 1; i >= 0; i--) if (roots[i]) stack.push(roots[i].node);
+      while (stack.length) {
+        const node = stack.pop();
+        if (node !== tail && (node.east < west || node.west > east || node.south < north || node.north > south || outside(node.west, node.east, node.north, node.south))) continue;
+        if (!node.edges) { stack.push(node.right, node.left); continue; }
+        for (const e of node.edges) {
+          const left = Math.min(e.ax, e.bx), right = Math.max(e.ax, e.bx), top = Math.min(e.ay, e.by), bottom = Math.max(e.ay, e.by);
+          if (right < west || left > east || bottom < north || top > south || outside(left, right, top, bottom)) continue;
+          if (e.edge) {
+            if (seen.get(e.edge) === stamp) continue;
+            seen.set(e.edge, stamp);
+          }
+          if (visit(e.edge ?? e)) return true;
+        }
+      }
+      return false;
+    },
+  };
+}
+
+// Whether a overlaps the finite, parallel corridor around b. Reversed travel
+// matches; crossing paths do not. There are no cell/heading boundaries.
+function corridorOverlap(a, b, radius) {
+  const dot = a.dx * b.dx + a.dy * b.dy;
+  if (dot * dot < .75 * a.l2 * b.l2) return null; // At most 30 degrees apart.
+  let low = 0, high = 1;
+  const clip = (origin, change, min, max) => {
+    if (Math.abs(change) < 1e-30) return origin >= min && origin <= max;
+    let from = (min - origin) / change, to = (max - origin) / change;
+    if (from > to) [from, to] = [to, from];
+    low = Math.max(low, from); high = Math.min(high, to);
+    return high - low > 1e-9;
+  };
+  const x = a.ax - b.ax, y = a.ay - b.ay;
+  const cross = x * b.dy - y * b.dx, limit = radius * Math.sqrt(b.l2);
+  if (!clip(cross, a.dx * b.dy - a.dy * b.dx, -limit, limit) || !clip(x * b.dx + y * b.dy, dot, 0, b.l2)) return null;
+  return true;
+}
+
+function frequentCorridors(points, selection, radius, projectedY, isStationary, progress) {
+  const {indices, runs} = selection, trips = [];
+  const observed = corridorIndex(), network = corridorIndex();
+  if (!selection.frequentStops) progress?.('Finding stops');
+  const stops = selection.frequentStops ??= runs.map(([a, b]) => {
+    const found = [];
+    detectStays(points, i => indices[i], a, b, 100, stay => found.push([stay.first, stay.last]));
+    return found;
+  });
+  let trip;
+  const beginTrip = () => { trip = {id: trips.length, edges: [], length: 0, accuracy: 0}; trips.push(trip); };
+  for (let run = 0; run < runs.length; run++) {
+    const [from, to] = runs[run], stationary = stops[run];
+    let anchor = from, stop = 0; beginTrip();
+    for (let j = from + 1; j < to; j++) {
+      while (stop < stationary.length && j > stationary[stop][1] + 1) stop++;
+      const stay = stationary[stop];
+      if (stay && j > stay[0] && j <= stay[1]) { anchor = j; continue; }
+      const b = points[indices[j]], previous = points[indices[j - 1]];
+      if (b.t - previous.t >= RECORDING_GAP) { anchor = j; beginTrip(); continue; }
+      if (stay && j === stay[1] + 1) { beginTrip(); anchor = j - 1; }
+      if (isStationary?.(indices[j - 1]) && isStationary(indices[j])) { anchor = j; continue; }
+      const a = points[indices[anchor]];
+      if (distance(a, b) * 1000 < Math.max(3, Math.hypot(a.accuracy ?? 0, b.accuracy ?? 0))) continue;
+      const ax = (a.lon + 180) / 360, ay = projectedY[indices[anchor]], bx = (b.lon + 180) / 360, by = projectedY[indices[j]];
+      const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+      if (!l2) { anchor = j; continue; }
+      const scale = 40_075_016.6856 * Math.max(.087, Math.cos((a.lat + b.lat) / 2 * rad));
+      const edge = {ax, ay, bx, by, dx, dy, l2, trip: trip.id, scale};
+      trip.edges.push(edge); trip.length += Math.sqrt(l2) * scale;
+      trip.accuracy += a.accuracy ?? 1000;
+      anchor = j;
+    }
+  }
+  // Simplify only derived travel paths, within 10% of the matching distance
+  // (at most 10 m). This removes GPS-scale zigzags before comparing headings
+  // and keeps dense exports from multiplying matching work. Observations stay.
+  for (const trip of trips) {
+    if ((trip.id & 127) === 0) progress?.('Simplifying tracks', trip.id, trips.length);
+    trip.quality = trip.accuracy / Math.max(1, trip.edges.length);
+    const reduced = []; let begin = 0;
+    while (begin < trip.edges.length) {
+      let end = begin + 1, scale = trip.edges[begin].scale;
+      while (end < trip.edges.length && Math.hypot(trip.edges[end].ax - trip.edges[end - 1].bx, trip.edges[end].ay - trip.edges[end - 1].by) < 1e-10) { scale = Math.max(scale, trip.edges[end].scale); end++; }
+      const first = trip.edges[begin], vertices = [[first.ax, first.ay]];
+      for (let i = begin; i < end; i++) vertices.push([trip.edges[i].bx, trip.edges[i].by]);
+      const keep = new Uint8Array(vertices.length), stack = [[0, vertices.length - 1]], tolerance = (Math.min(10, radius * .1) / scale) ** 2;
+      keep[0] = keep[vertices.length - 1] = 1;
+      while (stack.length) {
+        const [a, b] = stack.pop(), [ax, ay] = vertices[a], [bx, by] = vertices[b], dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        let farthest = tolerance, at = -1;
+        for (let i = a + 1; i < b; i++) {
+          const [x, y] = vertices[i], t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+          const d = (x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2;
+          if (d > farthest) { farthest = d; at = i; }
+        }
+        if (at >= 0) { keep[at] = 1; stack.push([a, at], [at, b]); }
+      }
+      let previous = 0;
+      for (let i = 1; i < vertices.length; i++) if (keep[i]) {
+        const [ax, ay] = vertices[previous], [bx, by] = vertices[i], dx = bx - ax, dy = by - ay;
+        if (dx || dy) {
+          const latitude = unproject((ax + bx) / 2, (ay + by) / 2)[1];
+          const edge = {ax, ay, bx, by, dx, dy, l2: dx * dx + dy * dy, trip: trip.id, scale: 40_075_016.6856 * Math.max(.087, Math.cos(latitude * rad))};
+          reduced.push(edge); observed.add(edge);
+        }
+        previous = i;
+      }
+      begin = end;
+    }
+    trip.edges = reduced;
+  }
+  progress?.('Simplifying tracks', trips.length, trips.length);
+  // Prefer an accurate observed path. Frequency is always measured against all
+  // journeys; this order only chooses the representative geometry.
+  trips.sort((a, b) => a.quality - b.quality || b.length - a.length);
+  const features = [], extent = [], stamps = new Uint32Array(trips.length), masks = new Uint8Array(trips.length);
+  let peak = 2, stamp = 0;
+  const position = (edge, t) => [edge.ax + edge.dx * t, edge.ay + edge.dy * t];
+  const nearest = (edge, [x, y]) => position(edge, Math.max(0, Math.min(1, ((x - edge.ax) * edge.dx + (y - edge.ay) * edge.dy) / edge.l2)));
+  const connection = (edge, p, limit) => {
+    const q = nearest(edge, p);
+    return Math.hypot(p[0] - q[0], p[1] - q[1]) <= limit ? q : null;
+  };
+  const append = (coordinates, p) => {
+    const b = coordinates.at(-1); if (b && Math.hypot(p[0] - b[0], p[1] - b[1]) < 1e-12) return;
+    if (coordinates.length > 1) {
+      const a = coordinates.at(-2), ux = b[0] - a[0], uy = b[1] - a[1], vx = p[0] - b[0], vy = p[1] - b[1];
+      if (ux * vx + uy * vy > 0 && (ux * vy - uy * vx) ** 2 < 1e-10 * (ux * ux + uy * uy) * (vx * vx + vy * vy)) coordinates.pop();
+    }
+    coordinates.push(p);
+  };
+  // Three local probes give bounded work and a majority test for shared travel.
+  // A journey's mask is unioned across all its edges: dense fixes and loops
+  // cannot contribute more than once. The matching distance is never enlarged.
+  const support = (a, b, tolerance, endCaps = false) => {
+    const dot = a.dx * b.dx + a.dy * b.dy;
+    if (dot * dot < .75 * a.l2 * b.l2) return 0;
+    const x = a.ax - b.ax, y = a.ay - b.ay;
+    const projection = x * b.dx + y * b.dy, cross = x * b.dy - y * b.dx, turn = a.dx * b.dy - a.dy * b.dx;
+    const limit = tolerance * tolerance * b.l2, epsilon = b.l2 * 1e-9;
+    let mask = 0;
+    for (let k = 0; k < 3; k++) {
+      const t = (k + 1) / 4, along = projection + dot * t;
+      // Require progress along a finite recorded edge. Merely being close to
+      // its endpoint (e.g. a stationary GPS wobble) cannot establish a traversal.
+      if (along >= -epsilon && along <= b.l2 + epsilon) {
+        if ((cross + turn * t) ** 2 <= limit) mask |= 1 << k;
+      } else if (endCaps) {
+        // Drawing coverage may meet at endpoints; traversal counts above may not.
+        const px = x + a.dx * t - (along > b.l2 ? b.dx : 0), py = y + a.dy * t - (along > b.l2 ? b.dy : 0);
+        if (px * px + py * py <= tolerance * tolerance) mask |= 1 << k;
+      }
+    }
+    return mask;
+  };
+  const frequencyAt = (probe, tolerance) => {
+    let count = 0; stamp++;
+    observed.search(probe, tolerance, e => {
+      const mask = support(probe, e, tolerance); if (!mask) return;
+      const before = stamps[e.trip] === stamp ? masks[e.trip] : 0, after = before | mask;
+      stamps[e.trip] = stamp; masks[e.trip] = after;
+      if (!(before & (before - 1)) && (after & (after - 1))) count++;
+    });
+    return count;
+  };
+  const edgeCount = trips.reduce((sum, trip) => sum + trip.edges.length, 0);
+  const reportStep = Math.max(128, Math.ceil(edgeCount / 100));
+  let processed = 0, nextReport = 0;
+  for (const trip of trips) {
+    if (processed >= nextReport) { progress?.('Matching routes', processed, edgeCount); nextReport = processed + reportStep; }
+    let chain = [], length = 0, previous = null, joined = null;
+    const additions = [];
+    const flush = end => {
+      if (length >= radius * 2) {
+        if (end) append(chain.at(-1).coordinates, end);
+        const coverage = [];
+        for (const part of chain) {
+          const coordinates = part.coordinates.map(([x, y]) => unproject(x, y));
+          for (const [lon, lat] of coordinates) extent.push({lon, lat});
+          features.push({type: 'Feature', properties: {frequency: part.low, frequencyMax: part.high}, geometry: {type: 'LineString', coordinates}});
+          peak = Math.max(peak, part.high);
+          for (const p of part.coordinates) append(coverage, p);
+        }
+        for (let k = 1; k < coverage.length; k++) {
+          const [ax, ay] = coverage[k - 1], [bx, by] = coverage[k], dx = bx - ax, dy = by - ay;
+          if (dx || dy) additions.push({ax, ay, bx, by, dx, dy, l2: dx * dx + dy * dy});
+        }
+      }
+      chain = []; length = 0;
+    };
+    for (const edge of trip.edges) {
+      if (previous && Math.hypot(edge.ax - previous.bx, edge.ay - previous.by) > 1e-10) { flush(); joined = null; }
+      previous = edge;
+      const tolerance = radius / edge.scale;
+      const possible = observed.search(edge, tolerance, e => e.trip !== trip.id && corridorOverlap(edge, e, tolerance));
+      if (!possible) { flush(); joined = null; continue; }
+      const steps = Math.max(1, Math.ceil(Math.sqrt(edge.l2) / tolerance));
+      for (let step = 0; step < steps; step++) {
+        const [ax, ay] = position(edge, step / steps), [bx, by] = position(edge, (step + 1) / steps);
+        const dx = bx - ax, dy = by - ay, piece = {ax, ay, bx, by, dx, dy, l2: dx * dx + dy * dy};
+        const middle = position(piece, .5); let covered = 0, closest = null, best = Infinity;
+        network.search(piece, tolerance, e => {
+          const mask = support(piece, e, tolerance, true); covered |= mask;
+          if (!mask) return;
+          const p = nearest(e, middle), d = (p[0] - middle[0]) ** 2 + (p[1] - middle[1]) ** 2;
+          if (d < best) { best = d; closest = e; }
+          return covered === 7;
+        });
+        if (covered === 7) { flush(closest && connection(closest, [ax, ay], tolerance)); joined = closest; continue; }
+        const count = frequencyAt(piece, tolerance);
+        if (count < 2) { flush(); joined = null; continue; }
+        const band = Math.floor(Math.log2(count));
+        if (!chain.length || chain.at(-1).band !== band) {
+          const coordinates = [];
+          if (!chain.length && joined) {
+            const p = connection(joined, [ax, ay], tolerance); if (p) append(coordinates, p);
+          }
+          append(coordinates, [ax, ay]);
+          chain.push({band, low: count, high: count, coordinates});
+        }
+        const part = chain.at(-1); part.low = Math.min(part.low, count); part.high = Math.max(part.high, count);
+        append(part.coordinates, [bx, by]); length += Math.sqrt(piece.l2) * edge.scale; joined = null;
+      }
+    }
+    flush();
+    for (const edge of additions) network.add(edge);
+    processed += trip.edges.length;
+  }
+  progress?.('Matching routes', edgeCount, edgeCount);
+  const bands = Math.max(1, Math.floor(Math.log2(peak)) - 1);
+  for (const f of features) f.properties.weight = peak === 2 ? 1 : (Math.floor(Math.log2(f.properties.frequency)) - 1) / bands;
+  return {features, bounds: wrappedBounds(extent), peak: features.length ? peak : 0, radius};
+}
+
+function patternGeometry(pattern, viewport) {
+  const center = (viewport[0] + viewport[2]) / 2;
+  const visible = pattern.features.filter(({geometry}) => {
+    const coordinates = geometry.type === 'Point' ? [geometry.coordinates] : geometry.coordinates;
+    let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+    for (const [raw, lat] of coordinates) { const lon = raw + 360 * Math.round((center - raw) / 360); west = Math.min(west, lon); east = Math.max(east, lon); south = Math.min(south, lat); north = Math.max(north, lat); }
+    return east >= viewport[0] && west <= viewport[2] && north >= viewport[1] && south <= viewport[3];
+  });
+  if (pattern.visible && visible.length === pattern.visible.features.length && visible.every((f, i) => f === pattern.visible.features[i])) return pattern.visible;
+  return pattern.visible = collection(visible);
+}
+
 // One compact index and one current filter/selection cache per committed dataset.
 // Panning reuses selection statistics and the route-piece index. Visible route
 // geometry is cached until its pieces or zoom level change.
@@ -614,6 +1054,7 @@ export function createHistoryQuery(points) {
   for (let i = 0; i < points.length; i++) order[cursors[cell(points[i])]++] = i;
   let histogramBudget, plan;
   let filterKey, filter, selectionKey, selection, placeKey, placeResult;
+  let selectedDevices = null, selectedSources = null;
   let outliers = new Uint8Array(0), motionStates = new Uint8Array(0), outlierTolerance, outlierWindow;
   const motionAt = (i, options) => options.trackMode === 'drift' ? motionStates[i >>> 2] >> ((i & 3) * 2) & 3 : 0;
   const speedAt = (i, options) => {
@@ -633,7 +1074,7 @@ export function createHistoryQuery(points) {
   const quality = (i, options, ignoreOutlier = false, ignoreSpeed = false) => {
     const {accuracy = 0, accuracyMin = 0, accuracyUnknown = true, excludeOutliers = false, altitudeMin = null, altitudeMax = null, altitudeUnknown = true, speedMin = null, speedMax = null, speedUnknown = true} = options;
     const p = points[i];
-    if (options.device != null && devices.idAt(i) !== options.device || options.source != null && (p.stream?.source ?? 0) !== options.source) return false;
+    if (selectedDevices && !selectedDevices.has(devices.idAt(i)) || selectedSources && !selectedSources.has(p.stream?.source ?? 0)) return false;
     if (!ignoreOutlier && excludeOutliers && outliers[i] || !accepts(p, accuracy, 0, 24, accuracyMin, accuracyUnknown)) return false;
     if (p.altitude == null ? !altitudeUnknown : altitudeMin !== null && p.altitude < altitudeMin || altitudeMax !== null && p.altitude > altitudeMax) return false;
     if (!ignoreSpeed && (speedMin !== null || speedMax !== null || !speedUnknown)) {
@@ -648,20 +1089,23 @@ export function createHistoryQuery(points) {
     return Math.min(lo * 256, Math.max(0, lowerBound(points, time) - 1));
   }
 
-  function ensureFilter(options) {
+  function ensureFilter(options, progress) {
     const {accuracy = 0, hourStart = 0, hourEnd = 24, excludeOutliers = false} = options;
     const drift = options.trackMode === 'drift', window = drift ? options.driftWindow ?? 60 : 0;
     // GPS drift does not show the Outliers allowance, so it must not depend on it.
     const tolerance = !drift && Number.isFinite(options.outlierTolerance) ? Math.max(0, Math.min(200, options.outlierTolerance)) : DEFAULT_OUTLIER_TOLERANCE;
     if (excludeOutliers && (outlierTolerance !== tolerance || outlierWindow !== window)) {
+      progress?.('Checking track quality');
       motionStates = window ? new Uint8Array(Math.ceil(points.length / 4)) : new Uint8Array(0);
       const motionState = window ? (i, state) => { motionStates[i >>> 2] |= state << ((i & 3) * 2); } : undefined;
       outliers = outlierFlags(points, {tolerance, stationaryWindow: window, motionState}, devices); outlierTolerance = tolerance; outlierWindow = window;
     }
     const nextFilterKey = JSON.stringify([options.device, options.source, options.trackMode, drift ? options.driftWindow : null, accuracy, options.accuracyMin, options.accuracyUnknown, hourStart, hourEnd, excludeOutliers, excludeOutliers ? tolerance : null, options.altitudeMin, options.altitudeMax, options.altitudeUnknown, options.speedMin, options.speedMax, options.speedUnknown]);
     if (filterKey !== nextFilterKey) {
+      [selectedDevices, selectedSources] = [options.device, options.source].map(value => value == null ? null : new Set(Array.isArray(value) ? value : [value]));
       const mask = new Uint8Array(points.length), totals = new Uint32Array(Math.ceil(points.length / 256) + 1);
       let total = 0;
+      progress?.('Filtering locations');
       for (let i = 0; i < points.length; i++) {
         if ((i & 255) === 0) totals[i >>> 8] = total;
         if (accepts(points[i], 0, hourStart, hourEnd) && quality(i, options)) {
@@ -714,11 +1158,12 @@ export function createHistoryQuery(points) {
     }
     return {ranges, candidates};
   }
-  function routeGeometry(options) {
+  function routeGeometry(options, progress) {
     const {colorBy = 'time', zoom = 10, viewport = [-180, -90, 180, 90]} = options;
     const {indices, runs} = selection;
     if (selection.routeColor !== colorBy) { selection.routeParts = selection.routes = null; selection.routeColor = colorBy; }
     if (!selection.routeParts) {
+      progress?.('Indexing journeys');
       // Index small consecutive pieces without allocating their coordinates.
       // Colour averages stay fixed across pans; geometry retains their turns.
       const parts = [], step = colorBy === 'time' ? 128 : Math.max(1, Math.ceil(indices.length / 20_000));
@@ -775,6 +1220,7 @@ export function createHistoryQuery(points) {
     const needsCurveFit = options.smooth === true && selection.routeCount <= 10_000 && selection.curveFitBounds === undefined;
     const cached = selection.routes && selection.routeLevel === level && selection.routeSmooth === smooth && visible.length === selection.routeVisible.length && visible.every((value, i) => value === selection.routeVisible[i]);
     if (cached && !needsCurveFit) return selection.routes;
+    progress?.(options.smooth ? 'Smoothing journeys' : 'Drawing journeys');
     const plannedSmooth = smooth;
     if (smooth) {
       let length = 0;
@@ -942,10 +1388,10 @@ export function createHistoryQuery(points) {
     selection.routeVisible = visible; selection.routeLevel = level; selection.routeSmooth = plannedSmooth; selection.routeCurveFallback = plannedSmooth && !smooth;
     return selection.routes = collection(features);
   }
-  const query = (options = {}) => {
+  const query = (options = {}, progress) => {
     options = qualityOptions(options);
     const {start = -Infinity, end = Infinity, hourEnd = 24, metric = 'records', mode = 'heat', colorBy = 'time', zoom = 10, radius = 24, viewport = [-180, -90, 180, 90]} = options;
-    ensureFilter(options);
+    ensureFilter(options, progress);
     ensureHistogram(options.histogramWidth);
     const nextSelectionKey = `${filterKey}:${start}:${end}`;
     if (selectionKey !== nextSelectionKey) {
@@ -954,7 +1400,8 @@ export function createHistoryQuery(points) {
       let count = 0, qualityExcluded = 0, motionClassified = 0, km = 0, days = 0, lastDay, low = Infinity, high = -Infinity;
       const recordedDays = devices.order ? new Set() : null;
       const fullDay = (options.hourStart ?? 0) === 0 && hourEnd === 24;
-      for (const [begin, finish] of devices.ranges(from, to, options.device ?? null)) {
+      progress?.('Measuring tracks');
+      for (const [begin, finish] of devices.ranges(from, to, selectedDevices)) {
         let previous = -1, anchor = -1, run = count, moved = false;
         for (let position = begin; position < finish; position++) {
           const i = devices.order ? devices.order[position] : position;
@@ -1002,6 +1449,34 @@ export function createHistoryQuery(points) {
       selectionKey = nextSelectionKey;
     }
     const {from, to, indices} = selection;
+    if (mode === 'places' || mode === 'frequent') {
+      const metres = Number.isFinite(radius) ? Math.max(25, Math.min(500, radius)) : 100;
+      const minimum = Number.isInteger(options.minStay) && options.minStay >= 1 && options.minStay <= 120 ? options.minStay * 60_000 : STOP_TIME;
+      let pattern = selection[mode];
+      if (!pattern || pattern.requestedRadius !== metres || mode === 'places' && pattern.minimum !== minimum) {
+        if (mode === 'places') {
+          // Include nearby boundary context and visits beginning before the window.
+          const begin = intervalFrom(start - minimum), finish = lowerBound(points, end + minimum, true);
+          const fullHours = (options.hourStart ?? 0) === 0 && hourEnd === 24;
+          const at = position => { const i = devices.order ? devices.order[position] : position; return filter.mask[i] || !fullHours && quality(i, options) ? i : -1; };
+          pattern = groupedPlaces(points, devices.ranges(begin, finish, selectedDevices), at, metres, options, minimum, progress);
+          pattern.minimum = minimum;
+        } else pattern = frequentCorridors(points, selection, metres, projectedY, options.trackMode === 'drift' ? i => motionAt(i, options) === 1 : null, progress);
+        pattern.requestedRadius = metres; selection[mode] = pattern;
+      }
+      if (mode === 'places' && pattern.metric !== metric) {
+        pattern.peak = pattern.features.reduce((peak, f) => Math.max(peak, metric === 'visits' ? f.properties.visits : f.properties.minutes), 1);
+        pattern.features = pattern.features.map(f => ({...f, properties: {...f.properties, weight: (metric === 'visits' ? f.properties.visits : f.properties.minutes) / pattern.peak}}));
+        pattern.metric = metric;
+      }
+      const geometry = patternGeometry(pattern, viewport), drawn = geometry.features.length;
+      return {density: mode === 'places' ? geometry : EMPTY, dots: EMPTY, routes: mode === 'frequent' ? geometry : EMPTY,
+        count: selection.count, qualityExcluded: selection.qualityExcluded, motionClassified: selection.motionClassified,
+        visible: drawn, days: selection.days, km: selection.km, bounds: pattern.bounds,
+        histogram: filter.histogram, histogramRanges: plan.ranges, histogramUnit: plan.unit,
+        altitudeRange: selection.altitudeRange, peak: pattern.peak, drawn, aggregationRadius: pattern.radius};
+    }
+    progress?.('Selecting visible locations');
     const center = (viewport[0] + viewport[2]) / 2;
     const inView = p => {
       const lon = p.lon + 360 * Math.round((center - p.lon) / 360);
@@ -1032,14 +1507,16 @@ export function createHistoryQuery(points) {
     }
     let density = EMPTY, dots = EMPTY, routes = EMPTY, peak = 1, drawn = 0;
     if (mode === 'points') {
+      progress?.('Preparing points');
       const stride = Math.max(1, Math.ceil(visibleCount / 20_000)), features = [];
       for (let j = 0; j < visibleCount; j += stride) {
         features.push(pointFeature(visible[j], options));
       }
       dots = collection(features); drawn = features.length;
     } else if (mode === 'route') {
-      routes = routeGeometry(options); drawn = routes.features.length;
+      routes = routeGeometry(options, progress); drawn = routes.features.length;
     } else {
+      progress?.(mode === 'hex' ? 'Building hexagons' : 'Building heatmap');
       const scale = 512 * 2 ** Math.floor(Math.max(0, Math.min(20, zoom)));
       const size = (mode === 'hex' ? Math.max(2, radius) : Math.max(3, radius / 4)) / scale;
       const grid = new Map(), bins = [];
@@ -1087,12 +1564,12 @@ export function createHistoryQuery(points) {
     return {density, dots, routes, count: selection.count, qualityExcluded: selection.qualityExcluded, motionClassified: selection.motionClassified, visible: visibleCount, days: selection.days, km: selection.km, bounds, histogram: filter.histogram, histogramRanges: plan.ranges, histogramUnit: plan.unit, altitudeRange: selection.altitudeRange, peak, drawn};
   };
   // Navigate the complete filtered window, independent of viewport and drawing stride.
-  query.point = (index, options = {}) => {
+  query.point = (index, options = {}, progress) => {
     options = qualityOptions(options);
     if (!Number.isInteger(index) || index < 0 || index >= points.length) return null;
     const {start = -Infinity, end = Infinity} = options;
     if (points[index].t < start || points[index].t > end) return null;
-    ensureFilter(options);
+    ensureFilter(options, progress);
     if (!filter.mask[index]) return null;
     const neighbor = direction => {
       for (let i = index + direction; i >= 0 && i < points.length; i += direction) {
@@ -1106,12 +1583,12 @@ export function createHistoryQuery(points) {
   // Reuse the dataset index and filter mask, without replacing the map's current
   // date/route cache. Large areas stream chronologically; small areas sort only
   // their spatial candidates. Return every stay and day; the UI pages the rows.
-  query.place = (feature, options = {}) => {
+  query.place = (feature, options = {}, progress) => {
     options = qualityOptions(options);
     const geometry = placePolygon(feature?.geometry?.coordinates?.[0]);
     const nextKey = JSON.stringify([feature.properties?.cell, geometry.coordinates, options]);
     if (nextKey === placeKey) return placeResult;
-    ensureFilter(options);
+    ensureFilter(options, progress);
     const {start = -Infinity, end = Infinity, hourEnd = 24} = options;
     const hour = DAY / 24, firstHour = Math.floor(start / hour), hourCount = Math.floor(end / hour) - firstHour + 1;
     if (options.hourly && (!Number.isFinite(hourCount) || hourCount < 1 || hourCount > 168)) throw new Error('Hourly place history requires a range of at most seven days.');
@@ -1172,10 +1649,11 @@ export function createHistoryQuery(points) {
     };
     // Stream the same retained tracks as Journeys, without replacing its cache
     // or adding per-location fields. Only intersecting legs need speed estimates.
+    progress?.('Measuring tracks in area');
     let km = 0, speedTime = 0, weightedSpeed = 0, speedBins = null;
     const fullDay = (options.hourStart ?? 0) === 0 && hourEnd === 24;
     const trackFrom = lowerBound(points, start), trackTo = lowerBound(points, end, true);
-    for (const [begin, finish] of devices.ranges(trackFrom, trackTo, options.device ?? null)) {
+    for (const [begin, finish] of devices.ranges(trackFrom, trackTo, selectedDevices)) {
       let previous = -1, anchor = -1;
       for (let at = begin; at < finish; at++) {
         const i = devices.order ? devices.order[at] : at;
@@ -1224,6 +1702,7 @@ export function createHistoryQuery(points) {
         break;
       }
     }
+    progress?.('Measuring visits in area');
     const from = intervalFrom(start), to = lowerBound(points, end, true), {ranges, candidates} = candidateRanges(viewport);
     let count = 0, first = null, last = null, minutes = 0, coveredUntil = -Infinity, knownFirst = null, knownLast = null;
     const contexts = devices.groups.map(() => ({scanned: null, nextExit: -1, visit: null}));
@@ -1285,6 +1764,7 @@ export function createHistoryQuery(points) {
       }
       for (const i of matches.subarray(0, length).sort()) add(i);
     } else for (let i = from; i < to; i++) if (quality(i, options) && contains(i)) add(i);
+    progress?.('Grouping stays');
     const merged = [];
     for (const stay of stays.sort((a, b) => a.start - b.start)) {
       const previous = merged.at(-1);

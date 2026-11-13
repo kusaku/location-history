@@ -35,6 +35,10 @@ Gzip is detected automatically. Files are streamed and validated, with a combine
 
 One worker owns the imported history, its spatial and device indexes, and the current filter and selection caches. Panning reuses statistics, quality flags and journey sections; only changed visible geometry is sent to the renderer.
 
+Devices and Sources accept any combination, with separate **Select all**, **None** and **Invert** actions. Selections restore when reopening the same files; a different history starts with everything selected. An opaque fingerprint of file metadata and import counts matches the file set without saving names or device keys. Membership sets are compiled once per filter change. Selecting all keeps the unfiltered fast path; selecting none shows no matching recordings, including in Place history.
+
+Local storage also retains each visualization's controls, measurement filters, Date window, panel states, map choice/catalogue tab, and Place history's scope, calendar and sorting preferences. Pending slider changes are saved on page exit. Imported observations, selected areas, map position and playback are transient.
+
 ## Measurements
 
 - **Speed:** device-recorded speed is used when its unit is known. Otherwise speed is estimated from nearby locations of the same device and source. Journeys use the speed between consecutive locations, falling back to point speeds when the recording source changes. Gaps over 15 minutes and estimates above 1,000 km/h have no speed.
@@ -73,6 +77,16 @@ Journeys connect retained locations across accuracy, measurement and outlier fil
 - gaps over six hours
 
 Lines are simplified below one pixel at the current zoom. **Smooth** draws accuracy-aware cubic curves with bounded detail and falls back to straight lines for dense paths; it never changes measurements. The Points view draws at most 20,000 representative locations in view; counts remain exact.
+
+## Places and routes
+
+Stops need the selected **Minimum stay** within a fixed radius (defaults: five minutes, 100 m). The threshold applies to each visit before nearby stops are grouped; short visits do not contribute to circle size. Places with centres less than twice **Place radius** apart merge, including chains of nearby places. Centres are recalculated and checked again until the remaining places meet that separation. Explicit visits contribute their duration, clipped at accepted exits, date and hour boundaries. Overlapping devices count once for visits and time. Circles show **Time spent** or visit count. Selecting one opens the existing area-based Place history, which also includes other recordings inside its outline. No personal place labels are inferred.
+
+Place markers and selection outlines share the geographic centroid of their qualifying observations. The outline radius is the 95th-percentile distance from that centre, with a 1 m minimum and a small polygon margin. The detection radius adds no padding to the outline. Date windows between recordings use the stay's supporting observations; known visits carry their recorded location into later windows. Original observations and visit totals remain intact; the outline intentionally leaves out the most distant fixes.
+
+Routes split each device's retained tracks at five-minute stops within 100 m and recording gaps of 15 minutes. GPS drift also suppresses known stationary segments. Derived paths are simplified within 10% of **Matching distance**, capped at 10 m; original observations stay intact. A bounding-box index finds nearby edges within 30° of the same undirected heading. Long edges have small index boxes while retaining their full geometry; directional rejection skips boxes outside the queried travel strip. Sections are no longer than the matching distance; a journey counts if its edges support at least two of three positions along a section. Support requires progress along a finite recorded segment: proximity to an endpoint cannot establish a traversal. Squared dot/cross products avoid per-probe division and square roots. Compact per-journey masks prevent dense fixes and loops from inflating counts. Accurate observed paths provide representative geometry, with joins at branches limited to the matching distance. Shared stretches shorter than twice that distance are omitted. Width and colour use doubling count bands (2–3, 4–7, 8–15, …), retaining each section's minimum and maximum count. Matching distance stays fixed on large histories. These are approximate corridors, without road matching.
+
+Both aggregations run only on demand, use the current filters, preserve original observations, and are cached across pans. Dates and filters invalidate the aggregates; palette, opacity and line thickness only repaint the active layer. Radius and Minimum stay controls rebuild Places and Routes on release. One indicator beside the zoom controls shows file progress and named worker stages, then hides when idle. Percentages count work within the current stage; sorting and other indivisible work show a stage name. Optional progress callbacks run at coarse loop boundaries, with intermediate worker updates throttled to 200 ms apart within each stage.
 
 ## Maps
 

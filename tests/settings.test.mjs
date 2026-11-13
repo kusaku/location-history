@@ -38,6 +38,48 @@ test('display, map and filter preferences survive a storage round trip', () => {
   assert.deepEqual(loadSettings(maps, storage), input);
 });
 
+test('all six views, measurement filters, panels and place display settings survive reload', () => {
+  const storage = memoryStorage(), input = loadSettings(maps, storage);
+  Object.assign(input, {mode: 'places', basemap: 'google-satellite', mapGroup: 'terrain', settingsOpen: false,
+    hourStart: 2, hourEnd: 20, accuracyMin: 10, accuracy: 500, accuracyUnknown: false,
+    speedMin: 3, speedMax: 100, speedUnknown: false, altitudeMin: -10, altitudeMax: 2500, altitudeUnknown: false,
+    trackMode: 'drift', excludeOutliers: true, driftWindow: 120, outlierTolerance: 25.5,
+    period: '90', periodDay: 29, dateRange: [4 * DAY, 94 * DAY - 1], timelineCollapsed: true,
+    selections: {context: 'a'.repeat(64), device: [0, 2], source: [-1, 1, 4]},
+    placeView: {allDates: true, tab: 'visits', calendarView: 'quarter', calendarMetric: 'minutes', calendarAnchor: Date.UTC(2024, 6, 14), stays: {key: 'count', direction: 1}, daily: {key: 'minutes', direction: -1}},
+  });
+  for (const [mode, values] of Object.entries({
+    heat: {metric: 'days', radius: 30, intensity: 2, opacity: .5, palette: 'spectral'},
+    hex: {metric: 'time', radius: 2, intensity: 1.5, opacity: .6, palette: 'ocean'},
+    points: {radius: 32, colorBy: 'altitude', opacity: .7, palette: 'viridis'},
+    route: {colorBy: 'speed', smooth: true, lineWidth: 2.5, opacity: .8, palette: 'lava'},
+    places: {radius: 125, minStay: 17, metric: 'visits', opacity: .9, palette: 'ocean'},
+    frequent: {radius: 200, lineWidth: 7, opacity: .4, palette: 'spectral'},
+  })) Object.assign(input.views[mode], values);
+  saveSettings(input, maps, storage);
+  assert.deepEqual(loadSettings(maps, storage), input);
+});
+
+test('saved selection profiles preserve none and validate ids without retaining dataset details', () => {
+  const storage = memoryStorage(), context = 'b'.repeat(64);
+  const saved = saveSettings({selections: {context, device: [], source: [], files: ['private.json'], points: [[13, 52]]}}, maps, storage);
+  assert.deepEqual(saved.selections, {context, device: [], source: []});
+  assert.deepEqual(loadSettings(maps, storage).selections, saved.selections);
+  assert.ok(!storage.value.includes('private.json'));
+  assert.deepEqual(saveSettings({selections: {context, device: [2, 0, 2], source: [4, -1, 1, -1]}}, maps, storage).selections, {context, device: [0, 2], source: [-1, 1, 4]});
+  assert.deepEqual(saveSettings({selections: {context, device: [-1], source: [7]}}, maps, storage).selections, {context, device: null, source: null});
+  for (const context of ['', 'wrong', {}, {toString: null}, null]) assert.equal(saveSettings({selections: {context}}, maps, storage).selections, null);
+});
+
+test('invalid place preferences fall back independently and exclude selected coordinates', () => {
+  const saved = saveSettings({settingsOpen: 'true', mapGroup: 'unknown', placeView: {
+    allDates: true, tab: 'unknown', calendarView: 'week', calendarMetric: 'unknown', calendarAnchor: DAY + 1,
+    stays: {key: 'minutes', direction: 0}, daily: {key: 'unknown', direction: 1}, area: {coordinates: [[13, 52]]},
+  }}, maps, memoryStorage());
+  assert.equal(saved.settingsOpen, null); assert.equal(saved.mapGroup, null);
+  assert.deepEqual(saved.placeView, {allDates: true, tab: 'calendar', calendarView: 'week', calendarMetric: 'count', calendarAnchor: null, stays: {key: 'minutes', direction: -1}, daily: {key: 'start', direction: 1}});
+});
+
 test('storage excludes imported history, map position, credentials and unknown fields', () => {
   const storage = memoryStorage();
   const defaults = loadSettings(maps, storage);
@@ -48,7 +90,7 @@ test('storage excludes imported history, map position, credentials and unknown f
 test('invalid and obsolete values fall back independently without losing valid preferences', () => {
   const storage = memoryStorage(JSON.stringify({basemap: 'removed-provider', mode: 'unknown', metric: 'days', palette: '__proto__', radius: 1e9, intensity: '2', opacity: .64, accuracy: -25, period: '999', dateRange: [0, 4], hourStart: 23, hourEnd: 2, timelineCollapsed: 'true'}));
   const expected = loadSettings(maps, memoryStorage());
-  for (const view of Object.values(expected.views)) view.metric = 'days';
+  for (const mode of ['heat', 'hex', 'points', 'route']) expected.views[mode].metric = 'days';
   assert.deepEqual(loadSettings(maps, storage), expected);
   const invalidRange = saveSettings({period: null, dateRange: [DAY, 0], radius: NaN, intensity: Infinity}, maps, storage);
   assert.equal(invalidRange.dateRange, null);
@@ -59,11 +101,27 @@ test('invalid and obsolete values fall back independently without losing valid p
 test('legacy shared preferences migrate to independent mode settings', () => {
   const legacy = {metric: 'days', palette: 'ocean', radius: 39, intensity: 1.7, opacity: .65};
   const settings = loadSettings(maps, memoryStorage(JSON.stringify(legacy)));
-  for (const [mode, view] of Object.entries(settings.views)) assert.deepEqual(view, {...legacy, ...(['points', 'route'].includes(mode) ? {colorBy: 'time'} : {}), ...(mode === 'route' ? {lineWidth: 1.5, smooth: false} : {})});
+  for (const mode of ['heat', 'hex', 'points', 'route']) assert.deepEqual(settings.views[mode], {...legacy, ...(['points', 'route'].includes(mode) ? {colorBy: 'time'} : {}), ...(mode === 'route' ? {lineWidth: 1.5, smooth: false} : {})});
+  assert.deepEqual(settings.views.places, loadSettings(maps, memoryStorage()).views.places);
+  assert.deepEqual(settings.views.frequent, loadSettings(maps, memoryStorage()).views.frequent);
   settings.views.heat.radius = 50;
   assert.equal(settings.views.hex.radius, 39);
   assert.equal(settings.views.points.radius, 39);
   assert.equal(loadSettings(maps, memoryStorage()).views.heat.radius, 24);
+});
+
+test('places and frequent routes retain independent metre ranges, visit sizing and line thickness', () => {
+  const storage = memoryStorage(), settings = loadSettings(maps, storage);
+  settings.mode = 'places'; settings.views.places.radius = 150; settings.views.places.metric = 'visits'; settings.views.places.minStay = 15;
+  settings.views.frequent.radius = 75; settings.views.frequent.lineWidth = 3;
+  saveSettings(settings, maps, storage);
+  assert.deepEqual(loadSettings(maps, storage), settings);
+  assert.equal(saveSettings({views: {places: {radius: 26, metric: 'days'}}}, maps, storage).views.places.radius, 100);
+  assert.equal(saveSettings({views: {places: {metric: 'days'}}}, maps, storage).views.places.metric, 'time');
+  assert.equal(settings.views.heat.radius, 24); assert.equal(settings.views.route.lineWidth, 1.5);
+  for (const minStay of [1, 5, 120]) assert.equal(saveSettings({views: {places: {minStay}}}, maps, storage).views.places.minStay, minStay);
+  for (const minStay of [0, -1, 121, 1.5, '15', null, NaN]) assert.equal(saveSettings({views: {places: {minStay}}}, maps, storage).views.places.minStay, 5);
+  assert.ok(!('minStay' in settings.views.frequent));
 });
 
 test('each mode validates its own fields and hexagons support smaller cells', () => {

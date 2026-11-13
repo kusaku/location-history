@@ -211,6 +211,47 @@ test('source choices count imported observations and consistently filter maps, n
   assert.deepEqual(createHistoryQuery([]).sources, []); assert.deepEqual(points, snapshot);
 });
 
+test('device and source subsets share union/intersection semantics across views, navigation and places', () => {
+  const points = [];
+  for (let i = 0; i < 4; i++) for (let device = 0; device < 3; device++) points.push(point(i * 60000 + device, device * 300 + i * 10, String(device), [-1, 0, 1, 2][i]));
+  const original = structuredClone(points), query = createHistoryQuery(points);
+  const options = {device: [0, 2], source: [0, 1]};
+  for (const mode of ['heat', 'hex', 'points', 'route', 'places', 'frequent']) {
+    const result = query({...options, mode});
+    assert.equal(result.count, 4, mode);
+    assert.equal(result.histogram.reduce((n, value) => n + value, 0), 4, mode);
+    for (const none of [{device: []}, {source: []}, {device: [], source: []}]) {
+      const empty = query({...options, ...none, mode});
+      assert.equal(empty.count, 0, mode);
+      assert.equal(empty.histogram.reduce((n, value) => n + value, 0), 0, mode);
+      for (const key of ['density', 'dots', 'routes']) assert.equal(empty[key].features.length, 0, `${mode}: ${key}`);
+    }
+  }
+  const route = query({...options, mode: 'route'});
+  assert.equal(query({...options, device: [...options.device], source: [...options.source], mode: 'route'}).routes, route.routes);
+  assert.ok(Math.abs(route.km - .02) < .001);
+  assert.equal(query.point(3, options).next, 5);
+  assert.equal(query.point(4, options), null);
+  assert.equal(query.place(box, options).count, 4);
+  assert.equal(query.place(box, {...options, source: []}).minutes, 0);
+  assert.equal(query({device: [1, 2], source: [-1, 2]}).count, 4);
+  assert.equal(query({device: [0, 1, 2], source: [-1, 0, 1, 2]}).count, points.length);
+  assert.equal(query({device: null, source: null}).count, points.length);
+  assert.deepEqual(points, original);
+});
+
+test('empty selections also exclude carried visits when there is only one device or source', () => {
+  const p = {...point(0, 0, 'a', 1), duration: DAY}, query = createHistoryQuery([p]);
+  const options = {mode: 'places', metric: 'time', start: DAY / 2, end: DAY - 1};
+  assert.equal(query({...options, device: [0], source: [1]}).drawn, 1);
+  for (const empty of [{device: []}, {source: []}]) {
+    assert.equal(query({...options, ...empty}).drawn, 0);
+    assert.equal(query.place(box, {...options, ...empty}).minutes, 0);
+    assert.equal(query.point(0, empty), null);
+  }
+  assert.equal(query({...options, device: null, source: null}).drawn, 1);
+});
+
 test('GPS drift keeps real walking, driving and flights without averaging their speeds', () => {
   for (const kmh of [1, 5, 60, 900]) {
     const points = Array.from({length: 100}, (_, i) => [point(i * 5000, i * 5 * kmh / 3.6, '', 1), point(i * 5000 + 10, (i * 5 + .01) * kmh / 3.6, '', 4)]).flat();

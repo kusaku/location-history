@@ -11,7 +11,7 @@ class Element {
   click() { this.onclick?.(); }
   addEventListener(key, callback) { this[key] = callback; }
 }
-function fixture(history = {min: 0, max: 100000}) {
+function fixture(history = {min: 0, max: 100000}, preferences = {}) {
   const original = globalThis.document, elements = new Map(), sources = new Map(), handlers = new Map(), sent = [], statuses = [], dates = [];
   const get = id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); };
   globalThis.document = {getElementById: get, createElement: () => new Element(), addEventListener: (name, fn) => handlers.set(`document:${name}`, fn)};
@@ -26,10 +26,51 @@ function fixture(history = {min: 0, max: 100000}) {
     on: (name, fn) => handlers.set(name, fn), project: coordinates => ({x: coordinates[0] * 100, y: coordinates[1] * 100}), getCenter: () => ({lng: 1, lat: 1})
   };
   const options = {start: 0, end: 1000, hourStart: 0, hourEnd: 24, accuracy: 0, excludeOutliers: true};
-  const controller = createPlaceHistory({map, report: () => history, options: () => options, send: message => sent.push(message), status: (...args) => statuses.push(args), selectDates: (start, end, hour) => { dates.push([start, end]); Object.assign(options, {start, end}, hour === undefined ? {} : {hourStart: hour, hourEnd: hour + 1}); }});
+  const controller = createPlaceHistory({map, report: () => history, options: () => options, send: message => sent.push(message), status: (...args) => statuses.push(args), preferences, selectDates: (start, end, hour) => { dates.push([start, end]); Object.assign(options, {start, end}, hour === undefined ? {} : {hourStart: hour, hourEnd: hour + 1}); }});
   controller.install();
   return {controller, sent, get, options, canvas, handlers, sources, dates, zoom: () => zoom, statuses, cleanup: () => { globalThis.document = original; }};
 }
+
+test('place scope, active tab, calendar and table sorting restore from display preferences', () => {
+  const history = {min: Date.UTC(2024, 0, 1), max: Date.UTC(2025, 0, 1)};
+  const preferences = {allDates: true, tab: 'daily', calendarView: 'quarter', calendarMetric: 'minutes', calendarAnchor: Date.UTC(2024, 6, 14), stays: {key: 'count', direction: 1}, daily: {key: 'minutes', direction: -1}};
+  let f = fixture(history, preferences);
+  try {
+    assert.equal(f.get('place-view-daily').hidden, false);
+    assert.equal(f.get('place-scope').children[1].attributes['aria-pressed'], 'true');
+    assert.equal(f.get('place-calendar-view').value, 'quarter');
+    assert.equal(f.get('place-calendar-metric').value, 'minutes');
+    f.controller.select(area, 'Test');
+    f.controller.receive({id: f.sent[0].id, type: 'place', result: {count: 2, days: 1, visits: 1, minutes: 5, km: 0, first: history.min, last: history.min + 60000, stays: [{start: history.min, end: history.min + 60000, count: 2, minutes: 5}], daily: [{start: history.min, count: 2, minutes: 5}]}});
+    assert.equal(f.get('place-visits-head').children[2].attributes['aria-sort'], 'ascending');
+    assert.equal(f.get('place-daily-head').children[2].attributes['aria-sort'], 'descending');
+    f.get('place-calendar-view').value = 'month'; f.get('place-calendar-view').onchange();
+    f.get('place-calendar-metric').value = 'count'; f.get('place-calendar-metric').onchange();
+    f.get('place-visits-label').click();
+    f.get('place-visits-head').children[3].children[0].click();
+    f.get('place-scope').children[0].click();
+    const restored = JSON.parse(JSON.stringify(preferences));
+    f.cleanup(); f = fixture(history, restored);
+    assert.equal(f.get('place-view-visits').hidden, false);
+    assert.equal(f.get('place-scope').children[0].attributes['aria-pressed'], 'true');
+    assert.equal(f.get('place-calendar-view').value, 'month');
+    assert.equal(f.get('place-calendar-metric').value, 'count');
+    assert.deepEqual(restored.stays, {key: 'minutes', direction: -1});
+  } finally { f.cleanup(); }
+});
+
+test('backward calendar navigation saves a whole UTC date and restores it after clearing rows', () => {
+  const f = fixture(), preferences = {calendarView: 'month', calendarAnchor: Date.UTC(2024, 6, 14)};
+  try {
+    const calendar = createPlaceCalendar(() => {}, () => {}, undefined, preferences);
+    const scope = {start: Date.UTC(2024, 0, 1), end: Date.UTC(2025, 0, 1)};
+    calendar.setRows([], scope);
+    f.get('place-calendar-previous').click();
+    assert.equal(preferences.calendarAnchor, Date.UTC(2024, 5, 30));
+    calendar.clear(); calendar.setRows([], scope);
+    assert.equal(f.get('place-calendar-anchor').value, '2024-06-30');
+  } finally { f.cleanup(); }
+});
 test('place requests ignore viewport changes, coalesce filter changes and discard stale selection results', () => {
   const f = fixture();
   try {

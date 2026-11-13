@@ -22,6 +22,8 @@ test('Fit uses the full zoom range for small clusters and resets perspective wit
   assert.deepEqual(calls[1], calls[0]);
   fitHistoryBounds(map, bounds, overlays, true);
   assert.equal(calls[2].options.duration, 0);
+  fitHistoryBounds(map, bounds, {...overlays, sidebar: rect({right: 800}), margin: 34}, true);
+  assert.equal(calls[3].options.padding.left, 484, 'large place circles clear the sidebar by their radius plus a margin');
 });
 
 test('Fit keeps usable space on short viewports and preserves dateline and single-point bounds', () => {
@@ -306,53 +308,62 @@ test('every standalone VersaTiles preset resolves its own sources, assets, attri
   }
 });
 
-test('incremental control changes match a full paint with fewer map style updates', () => {
-  const makeMap = () => ({properties: new Map(), calls: 0, getLayer: () => true,
-    setLayoutProperty(id, key, value) { this.calls++; this.properties.set(`${id}:${key}`, value); },
-    setPaintProperty(id, key, value) { this.calls++; this.properties.set(`${id}:${key}`, value); },
+test('mode switches restore independent paint settings and sliders only update the active layer', () => {
+  const makeMap = () => ({properties: new Map(), calls: [], getLayer: () => true,
+    setLayoutProperty(id, key, value) { this.properties.set(`${id}:${key}`, value); },
+    setPaintProperty(id, key, value) { this.calls.push(id); this.properties.set(`${id}:${key}`, value); },
   });
-  const state = {mode: 'heat', palette: 'ember', radius: 24, intensity: 1, lineWidth: 1.5, opacity: .85}, map = makeMap();
-  paintHistory(map, state);
-  assert.equal(map.calls, 16);
-  for (const [key, value, calls] of [['opacity', .65, 4], ['radius', 38, 2], ['intensity', 1.7, 3], ['lineWidth', 4.5, 1], ['palette', 'ocean', 4], ['mode', 'hex', 4], ['metric', 'days', 0]]) {
-    state[key] = value; map.calls = 0;
-    paintHistory(map, state, key);
-    assert.equal(map.calls, calls, key);
-    const complete = makeMap(); paintHistory(complete, state);
-    assert.deepEqual(map.properties, complete.properties, key);
+  const map = makeMap();
+  for (const [mode, layer] of [['heat', 'history-heat'], ['hex', 'history-hex'], ['points', 'history-dots'], ['route', 'history-route'], ['places', 'history-places'], ['frequent', 'history-frequent']]) {
+    const state = {mode, palette: 'ember', radius: 24, intensity: 1, lineWidth: 1.5, opacity: .85};
+    paintHistory(map, state, 'mode');
+    for (const [key, value] of [['opacity', .65], ['radius', 38], ['intensity', 1.7], ['lineWidth', 4.5], ['palette', 'ocean'], ['metric', 'days']]) {
+      state[key] = value; map.calls.length = 0;
+      paintHistory(map, state, key);
+      assert.ok(map.calls.every(id => id === layer), `${mode}: ${key} must leave hidden layers alone`);
+      if (key === 'opacity') assert.equal(map.calls.length, 1);
+      if (key === 'metric') assert.equal(map.calls.length, 0);
+      const complete = makeMap(); paintHistory(complete, state);
+      for (const [name, value] of complete.properties) assert.deepEqual(map.properties.get(name), value, `${mode}: ${key}: ${name}`);
+    }
   }
-  assert.doesNotThrow(() => paintHistory(undefined, state, 'opacity'));
-  assert.doesNotThrow(() => paintHistory({getLayer: () => false}, state));
+  assert.doesNotThrow(() => paintHistory(undefined, {mode: 'heat'}, 'opacity'));
+  assert.doesNotThrow(() => paintHistory({getLayer: () => false}, {mode: 'heat'}));
 });
+
+// Each temporal layer must produce the same scale when selected independently.
+const paintTemporal = (map, state, changed) => {
+  for (const mode of ['points', 'route']) paintHistory(map, {...state, mode}, changed);
+};
 
 test('Points and Journeys share the palette across the full date window, independently of the viewport', () => {
   const properties = new Map(), map = {getLayer: () => true, setLayoutProperty() {}, setPaintProperty(id, key, value) { properties.set(`${id}:${key}`, value); }};
   const start = Date.UTC(2024, 0, 1), end = Date.UTC(2024, 0, 2) - 1;
   const state = {mode: 'points', palette: 'ember', start, end};
-  paintHistory(map, state, 'time');
+  paintTemporal(map, state, 'time');
   const dots = properties.get('history-dots:circle-color'), route = properties.get('history-route:line-color');
   assert.deepEqual(dots, route);
   assert.deepEqual(dots[2], ['max', 0, ['min', 1, ['/', ['-', ['get', 'time'], start], end - start]]]);
   assert.equal(dots[3], 0); assert.equal(dots.at(-2), 1);
-  state.viewport = [0, 0, 1, 1]; paintHistory(map, state, 'time');
+  state.viewport = [0, 0, 1, 1]; paintTemporal(map, state, 'time');
   assert.deepEqual(properties.get('history-route:line-color'), route);
-  state.end += 86400000; paintHistory(map, state, 'time');
+  state.end += 86400000; paintTemporal(map, state, 'time');
   assert.notDeepEqual(properties.get('history-route:line-color'), route);
   assert.equal(properties.size, 2); // No geometry or density paint work on a time-scale change.
-  state.end = state.start; paintHistory(map, state, 'time');
+  state.end = state.start; paintTemporal(map, state, 'time');
   assert.deepEqual(properties.get('history-dots:circle-color')[2], ['max', 0, ['min', 1, ['/', ['-', ['get', 'time'], start], 1]]]);
 });
 
 test('speed colours use fixed km/h stops and an explicit unknown colour, independently of dates and camera', () => {
   const paints = new Map(), map = {getLayer: () => true, setPaintProperty(id, key, value) { paints.set(`${id}:${key}`, value); }};
   const state = {mode: 'points', palette: 'ember', colorBy: 'speed', start: 0, end: 60000};
-  paintHistory(map, state, 'colorBy');
+  paintTemporal(map, state, 'colorBy');
   const color = paints.get('history-dots:circle-color');
   assert.deepEqual(color, paints.get('history-route:line-color'));
   assert.deepEqual(color.slice(0, 3), ['case', ['==', ['get', 'speed'], null], '#8b929a']);
   assert.deepEqual(color[3].filter((_, i) => i >= 3 && i % 2 === 1), [0, 5, 20, 50, 130, 1000]);
   state.start = 50000; state.end = 900000; state.viewport = [0, 0, 1, 1];
-  paintHistory(map, state, 'time');
+  paintTemporal(map, state, 'time');
   assert.deepEqual(paints.get('history-route:line-color'), color);
   assert.equal(paints.size, 2);
 });
@@ -360,11 +371,11 @@ test('speed colours use fixed km/h stops and an explicit unknown colour, indepen
 test('altitude colours preserve zero, negative and constant heights while marking missing values', () => {
   const paints = new Map(), map = {getLayer: () => true, setPaintProperty(id, key, value) { paints.set(`${id}:${key}`, value); }};
   const state = {mode: 'points', palette: 'ember', colorBy: 'altitude', altitudeRange: [-20, 80]};
-  paintHistory(map, state, 'altitude');
+  paintTemporal(map, state, 'altitude');
   const color = paints.get('history-dots:circle-color');
   assert.deepEqual(color.slice(0, 3), ['case', ['==', ['get', 'altitude'], null], '#8b929a']);
   assert.deepEqual(color, paints.get('history-route:line-color'));
   assert.deepEqual(color[3][2], ['max', 0, ['min', 1, ['/', ['-', ['coalesce', ['get', 'altitude'], -20], -20], 100]]]);
-  state.altitudeRange = [0, 0]; paintHistory(map, state, 'altitude');
+  state.altitudeRange = [0, 0]; paintTemporal(map, state, 'altitude');
   assert.equal(paints.get('history-dots:circle-color')[3][2], .5);
 });

@@ -29,8 +29,80 @@ async function startWorker() {
     });
   }};
 }
+
+test('worker activity ends after successful queries and failed imports', async () => {
+  const {worker, request} = await startWorker(), states = [];
+  const recordState = message => { if (message.type === 'busy') states.push(message.busy); };
+  worker.on('message', recordState);
+  const idle = () => new Promise(resolve => {
+    const listener = message => { if (message.type === 'busy' && !message.busy) { worker.off('message', listener); resolve(); } };
+    worker.on('message', listener);
+  });
+  try {
+    const [, query] = await Promise.all([idle(), request('query', {options: {mode: 'frequent'}})]);
+    assert.equal(query.type, 'result'); assert.deepEqual(states, [true, false]);
+    states.length = 0;
+    const [, failure] = await Promise.all([idle(), request('import', {files: [json({unsupported: []})]})]);
+    assert.equal(failure.type, 'error'); assert.deepEqual(states, [true, false]);
+  } finally { worker.off('message', recordState); await worker.terminate(); }
+});
 const json = data => new Blob([JSON.stringify(data)], {type: 'application/json'});
 const record = (t, lon = 134000000, accuracy) => ({latitudeE7: 525000000, longitudeE7: lon, timestampMs: String(t), accuracy});
+
+test('import identity is stable for the same file set and changes for another history', async () => {
+  const {worker, request} = await startWorker();
+  try {
+    const a = json({locations: [record(0)]}), b = json({locations: [record(60000)]});
+    const first = (await request('import', {files: [a, b]})).report.identity;
+    assert.match(first, /^[a-f0-9]{64}$/);
+    assert.equal((await request('import', {files: [b, a]})).report.identity, first);
+    assert.notEqual((await request('import', {files: [a]})).report.identity, first);
+  } finally { await worker.terminate(); }
+});
+
+test('worker accepts device/source subsets and publishes empty geometry before restoring all selections', async () => {
+  const {worker, request} = await startWorker();
+  try {
+    const locations = [];
+    for (let i = 0; i < 3; i++) for (let device = 0; device < 3; device++) locations.push({...record(i * 60000 + device, 134000000 + i * 1000, 5), deviceTag: String(device), source: ['GPS', 'WIFI', 'NETWORK'][device]});
+    await request('import', {files: [json({locations})]});
+    const options = {mode: 'points', device: [0, 2], source: [1, 4]};
+    const selected = (await request('query', {options})).result;
+    assert.equal(selected.count, 6); assert.equal(selected.dots.features.length, 6);
+    const empty = (await request('query', {options: {...options, source: []}, known: selected.versions})).result;
+    assert.equal(empty.count, 0); assert.equal(empty.dots.features.length, 0);
+    assert.equal((await request('point', {index: 0, options: {device: []}})).result, null);
+    const all = (await request('query', {options: {mode: 'points'}, known: empty.versions})).result;
+    assert.equal(all.count, 9); assert.equal(all.dots.features.length, 9);
+  } finally { await worker.terminate(); }
+});
+
+test('worker reports stage progress, sends cached aggregates incrementally and clears both pattern modes', async () => {
+  const {worker, request} = await startWorker();
+  const progress = [];
+  worker.on('message', message => { if (message.type === 'progress') progress.push(message); });
+  try {
+    const records = [];
+    for (let trip = 0; trip < 2; trip++) {
+      for (let i = 0; i <= 20; i++) records.push(record(trip * 86400000 + i * 30000, 134000000 + i * 10000, 5));
+      for (let i = 1; i <= 10; i++) records.push(record(trip * 86400000 + (10 + i) * 60000, 134200000, 5));
+    }
+    await request('import', {files: [json({locations: records})]});
+    for (const mode of ['places', 'frequent']) {
+      progress.length = 0;
+      const first = (await request('query', {options: {mode, radius: 100, metric: 'time'}})).result;
+      assert.ok((mode === 'places' ? first.density : first.routes).features.length);
+      assert.ok(progress.some(p => p.stage === (mode === 'places' ? 'Measuring places' : 'Matching routes') && p.percent === 100));
+      assert.ok(progress.every(p => p.percent === null || p.percent >= 0 && p.percent <= 100));
+      progress.length = 0;
+      const cached = (await request('query', {options: {mode, radius: 100, metric: 'time'}, known: first.versions})).result;
+      assert.equal(cached.density, undefined); assert.equal(cached.routes, undefined);
+      assert.ok(progress.every(p => p.percent === null), 'cached geometry must not repeat completed work');
+    }
+    await request('clear');
+    for (const mode of ['places', 'frequent']) assert.equal((await request('query', {options: {mode}})).result.drawn, 0);
+  } finally { await worker.terminate(); }
+});
 
 test('worker reports anonymous device choices and keeps their filters through queries and place history', async () => {
   const {worker, request} = await startWorker();

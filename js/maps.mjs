@@ -1,5 +1,5 @@
 import {MAP_CONFIG} from './map-config.mjs?v=6';
-import {SPEED_STOPS, SPEED_UNKNOWN} from './data.mjs?v=42';
+import {SPEED_STOPS, SPEED_UNKNOWN} from './data.mjs?v=46';
 
 // Keep every provider's attribution with its documented endpoint.
 const osm = '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>';
@@ -286,47 +286,58 @@ function colourExpression(palette, input, transparent = false) {
 
 // Reserve the open settings column and edge overlays. Place history floats in
 // one corner and must not shrink the entire usable map.
-export function fitHistoryBounds(map, bounds, {heading, sidebar, timeline, controls}, reducedMotion = false) {
+export function fitHistoryBounds(map, bounds, {heading, sidebar, timeline, controls, margin = 12}, reducedMotion = false) {
   if (!bounds) return;
   const frame = map.getContainer().getBoundingClientRect();
   if (!frame.width || !frame.height) return;
   const top = heading.getBoundingClientRect(), bottom = timeline.getBoundingClientRect(), right = controls.getBoundingClientRect();
   const padding = {
-    top: sidebar ? 24 : Math.min(Math.max(24, top.bottom - frame.top + 12), frame.height * .25),
-    bottom: Math.min(Math.max(24, frame.bottom - bottom.top + 12), frame.height * .5),
-    left: Math.min(Math.max(24, top.left - frame.left + 12), frame.width * .25),
-    right: Math.min(Math.max(24, frame.right - right.left + 12), frame.width * .25),
+    top: sidebar ? Math.max(24, margin) : Math.min(Math.max(24, top.bottom - frame.top + margin), frame.height * .25),
+    bottom: Math.min(Math.max(24, frame.bottom - bottom.top + margin), frame.height * .5),
+    left: Math.min(Math.max(24, top.left - frame.left + margin), frame.width * .25),
+    right: Math.min(Math.max(24, frame.right - right.left + margin), frame.width * .25),
   };
-  if (sidebar) padding.left = Math.max(padding.left, sidebar.getBoundingClientRect().right - frame.left + 12);
+  if (sidebar) padding.left = Math.max(padding.left, sidebar.getBoundingClientRect().right - frame.left + margin);
   map.fitBounds(bounds, {padding, maxZoom: map.getMaxZoom(), bearing: 0, pitch: 0, roll: 0, linear: true, duration: reducedMotion ? 0 : 500});
 }
 
-// Apply only properties affected by a control. A newly loaded style needs all.
+const HISTORY_LAYERS = {
+  heat: ['history-heat', 'heatmap'], hex: ['history-hex', 'fill'], points: ['history-dots', 'circle'],
+  route: ['history-route', 'line'], places: ['history-places', 'circle'], frequent: ['history-frequent', 'line'],
+};
+
+// Repaint only the active layer. Styles and mode switches restore all its settings.
 export function paintHistory(map, state, changed) {
-  if (!map?.getLayer('history-heat')) return;
-  const all = changed === undefined, colour = all || changed === 'palette', strength = all || changed === 'intensity';
-  const opacity = all || changed === 'opacity', radius = all || changed === 'radius';
-  if (all || changed === 'mode') for (const [id, mode] of [['history-heat', 'heat'], ['history-hex', 'hex'], ['history-dots', 'points'], ['history-route', 'route']]) map.setLayoutProperty(id, 'visibility', state.mode === mode ? 'visible' : 'none');
-  if (colour) {
-    map.setPaintProperty('history-heat', 'heatmap-color', colourExpression(state.palette, ['heatmap-density'], true));
+  const [id, type] = HISTORY_LAYERS[state.mode];
+  if (!map?.getLayer(id)) return;
+  const all = changed === undefined || changed === 'mode', colour = all || changed === 'palette', strength = all || changed === 'intensity';
+  const temporal = state.mode === 'points' || state.mode === 'route';
+  const paint = (property, value) => map.setPaintProperty(id, `${type}-${property}`, value);
+  if (all) for (const [layer] of Object.values(HISTORY_LAYERS)) map.setLayoutProperty(layer, 'visibility', layer === id ? 'visible' : 'none');
+  if (colour || temporal && ['time', 'colorBy', 'altitude'].includes(changed) || strength && state.mode === 'hex') {
+    let color;
+    if (temporal && state.colorBy === 'speed') color = ['case', ['==', ['get', 'speed'], null], SPEED_UNKNOWN,
+      ['interpolate', ['linear'], ['coalesce', ['get', 'speed'], 0], ...SPEED_STOPS.flatMap((stop, i) => [stop, PALETTES[state.palette].colors[i]])]];
+    else if (temporal && state.colorBy === 'altitude') {
+      const [low, high] = state.altitudeRange ?? [0, 1];
+      const height = low === high ? .5 : ['max', 0, ['min', 1, ['/', ['-', ['coalesce', ['get', 'altitude'], low], low], high - low]]];
+      color = ['case', ['==', ['get', 'altitude'], null], SPEED_UNKNOWN, colourExpression(state.palette, height)];
+    } else {
+      let input = state.mode === 'heat' ? ['heatmap-density'] : ['get', 'weight'];
+      if (state.mode === 'hex') input = ['min', 1, ['*', input, state.intensity]];
+      if (temporal) input = ['max', 0, ['min', 1, ['/', ['-', ['get', 'time'], state.start ?? 0], Math.max(1, (state.end ?? 0) - (state.start ?? 0))]]];
+      color = colourExpression(state.palette, input, state.mode === 'heat');
+    }
+    paint('color', color);
   }
-  if (colour || changed === 'time' || changed === 'colorBy' || changed === 'altitude') {
-    const position = ['max', 0, ['min', 1, ['/', ['-', ['get', 'time'], state.start ?? 0], Math.max(1, (state.end ?? 0) - (state.start ?? 0))]]];
-    const speed = ['interpolate', ['linear'], ['coalesce', ['get', 'speed'], 0], ...SPEED_STOPS.flatMap((stop, i) => [stop, PALETTES[state.palette].colors[i]])];
-    const [low, high] = state.altitudeRange ?? [0, 1];
-    const height = low === high ? .5 : ['max', 0, ['min', 1, ['/', ['-', ['coalesce', ['get', 'altitude'], low], low], high - low]]];
-    const altitude = ['case', ['==', ['get', 'altitude'], null], SPEED_UNKNOWN, colourExpression(state.palette, height)];
-    const color = state.colorBy === 'speed' ? ['case', ['==', ['get', 'speed'], null], SPEED_UNKNOWN, speed] : state.colorBy === 'altitude' ? altitude : colourExpression(state.palette, position);
-    map.setPaintProperty('history-dots', 'circle-color', color);
-    map.setPaintProperty('history-route', 'line-color', color);
+  if (strength && state.mode === 'heat') paint('intensity', state.intensity);
+  if (all || changed === 'opacity' || strength && state.mode === 'points') paint('opacity', state.mode === 'points' ? Math.min(1, state.opacity * state.intensity) : state.opacity);
+  if (all || changed === 'lineWidth') {
+    if (state.mode === 'route') paint('width', state.lineWidth ?? 1.5);
+    if (state.mode === 'frequent') paint('width', ['*', state.lineWidth ?? 6, ['+', .25, ['*', .75, ['sqrt', ['get', 'weight']]]]]);
   }
-  if (colour || strength) map.setPaintProperty('history-hex', 'fill-color', colourExpression(state.palette, ['min', 1, ['*', ['get', 'weight'], state.intensity]]));
-  if (strength) map.setPaintProperty('history-heat', 'heatmap-intensity', state.intensity);
-  if (all || changed === 'lineWidth') map.setPaintProperty('history-route', 'line-width', state.lineWidth ?? 1.5);
-  if (strength || opacity) map.setPaintProperty('history-dots', 'circle-opacity', Math.min(1, state.opacity * state.intensity));
-  if (opacity) for (const [id, property] of [['history-heat', 'heatmap-opacity'], ['history-hex', 'fill-opacity'], ['history-route', 'line-opacity']]) map.setPaintProperty(id, property, state.opacity);
-  if (radius) {
-    map.setPaintProperty('history-heat', 'heatmap-radius', ['interpolate', ['linear'], ['zoom'], 0, state.radius * .7, 14, state.radius, 20, state.radius * 1.3]);
-    map.setPaintProperty('history-dots', 'circle-radius', state.radius / 8);
+  if (all || changed === 'radius') {
+    if (state.mode === 'heat') paint('radius', ['interpolate', ['linear'], ['zoom'], 0, state.radius * .7, 14, state.radius, 20, state.radius * 1.3]);
+    if (state.mode === 'points') paint('radius', state.radius / 8);
   }
 }

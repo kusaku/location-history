@@ -1,21 +1,46 @@
-import {MAP_CONFIG} from './map-config.mjs?v=4';
+import {MAP_CONFIG} from './map-config.mjs?v=6';
 import {SPEED_STOPS, SPEED_UNKNOWN} from './data.mjs?v=42';
 
 // Keep every provider's attribution with its documented endpoint.
 const osm = '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>';
+const osmTiles = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const raster = (tiles, attribution, maxzoom = 19, tileSize = 256) => ({
   version: 8,
   sources: {basemap: {type: 'raster', tiles: [tiles], tileSize, maxzoom, attribution}},
   layers: [{id: 'background', type: 'background', paint: {'background-color': '#dce3e5'}}, {id: 'basemap', type: 'raster', source: 'basemap'}],
 });
+async function attributedRaster(map, tiles, attribution, maxzoom, tileSize) {
+  // Google attribution also refreshes its tile session, so fetch it first.
+  const credit = await attribution(map), style = raster(tiles()[0], '', maxzoom, tileSize);
+  style.metadata = {providerAttribution: credit};
+  return style;
+}
 export const MAPS = {
-  dark: {name: 'Midnight', provider: 'OpenFreeMap', style: 'https://tiles.openfreemap.org/styles/dark'},
-  light: {name: 'Paper', provider: 'OpenFreeMap', style: 'https://tiles.openfreemap.org/styles/positron'},
-  streets: {name: 'Streets', provider: 'OpenFreeMap', style: 'https://tiles.openfreemap.org/styles/liberty'},
-  bright: {name: 'Bright', provider: 'OpenFreeMap', style: 'https://tiles.openfreemap.org/styles/bright'},
-  satellite: {name: 'Esri satellite', provider: 'Esri', style: raster('https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', '<a href="https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9">Esri World Imagery</a> · Esri, Vantor, Earthstar Geographics, GIS User Community', 19)},
-  osm: {name: 'OpenStreetMap', provider: 'OpenStreetMap', style: raster('https://tile.openstreetmap.org/{z}/{x}/{y}.png', osm)},
+  satellite: {name: 'Esri satellite', provider: 'Esri', group: 'satellite', style: raster('https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', '<a href="https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9">Esri World Imagery</a> · Esri, Vantor, Earthstar Geographics, GIS User Community', 19)},
+  osm: {name: 'OpenStreetMap', provider: 'OpenStreetMap', group: 'roads', style: raster(osmTiles, osm)},
+  opentopomap: {name: 'OpenTopoMap', provider: 'OpenTopoMap', group: 'terrain', style: raster('https://a.tile.opentopomap.org/{z}/{x}/{y}.png', `${osm} · SRTM · <a href="https://opentopomap.org/about">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA</a>)`, 17)},
 };
+for (const [key, name, group, type] of [
+  ['dark', 'Midnight', 'dark', 'dark'], ['fiord', 'Fiord', 'dark', 'fiord'],
+  ['streets', 'Streets', 'roads', 'liberty'], ['bright', 'Bright', 'roads', 'bright'], ['light', 'Paper', 'roads', 'positron'],
+]) MAPS[key] = {name, provider: 'OpenFreeMap', group, detail: name, style: `https://tiles.openfreemap.org/styles/${type}`};
+for (const [type, detail, group] of [['toner', 'Toner', 'roads'], ['colorful-dark', 'Colorful Dark', 'dark'], ['gray-dark', 'Gray Dark', 'dark']]) {
+  MAPS[`versatiles-${type}`] = {name: `VersaTiles ${detail}`, provider: 'VersaTiles', group, detail, style: new URL(`../data/versatiles-${type}.json?v=1`, import.meta.url).href};
+}
+
+const THUNDERFOREST_STYLES = {
+  transport: ['Transport', 'roads'], atlas: ['Atlas', 'roads'], 'atlas-canvas': ['Atlas Canvas', 'roads'],
+  'mobile-atlas': ['Mobile Atlas', 'roads'], neighbourhood: ['Neighbourhood', 'roads'], pioneer: ['Pioneer', 'roads'],
+  cycle: ['OpenCycleMap', 'terrain'], outdoors: ['Outdoors', 'terrain'], landscape: ['Landscape', 'terrain'],
+  'transport-dark': ['Transport dark', 'dark'],
+};
+export function createThunderforestProvider(apiKey, type = 'cycle') {
+  if (!THUNDERFOREST_STYLES[type]) throw new Error('Unknown Thunderforest map style.');
+  const [detail, group] = THUNDERFOREST_STYLES[type];
+  return {name: `Thunderforest ${detail}`, provider: 'Thunderforest', detail, group,
+    style: raster(`https://api.thunderforest.com/${type}/{z}/{x}/{y}.png?apikey=${encodeURIComponent(apiKey)}`, `<a href="https://www.thunderforest.com/">Maps © Thunderforest</a> · ${osm}`, 22)};
+}
+if (MAP_CONFIG.thunderforestApiKey) for (const type of Object.keys(THUNDERFOREST_STYLES)) MAPS[`thunderforest-${type}`] = createThunderforestProvider(MAP_CONFIG.thunderforestApiKey, type);
 
 const escapeHTML = text => String(text).replace(/[&<>"']/g, character => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[character]));
 export function raiseBasemapLabels(map) {
@@ -70,14 +95,8 @@ export function createGoogleProvider(apiKey, mapType = 'roadmap', fetcher = glob
     return `<span class="google-maps-brand" translate="no">Google Maps</span> ${escapeHTML(data.copyright)}`;
   }
   return {
-    name: mapType === 'terrain' ? 'Google terrain' : 'Google Maps', provider: 'Google',
-    attribution, tiles,
-    async style(map) {
-      const credit = await attribution(map);
-      const style = raster(tiles()[0], '', 22);
-      style.metadata = {providerAttribution: credit};
-      return style;
-    },
+    name: mapType === 'terrain' ? 'Google terrain' : 'Google Maps', detail: `${mapType === 'terrain' ? 'Terrain' : 'Roadmap'} light`, provider: 'Google', group: mapType === 'terrain' ? 'terrain' : 'roads',
+    attribution, tiles, style: map => attributedRaster(map, tiles, attribution, 22),
   };
 }
 
@@ -86,44 +105,47 @@ if (MAP_CONFIG.googleMapsApiKey) {
   MAPS['google-terrain'] = createGoogleProvider(MAP_CONFIG.googleMapsApiKey, 'terrain');
 }
 
-export function createYandexProvider(apiKey) {
+const YANDEX_STYLES = {future_map: 'Modern roads', map: 'Original roads', driving: 'Driving', transit: 'Transit', admin: 'Administrative'};
+export function createYandexProvider(apiKey, type = 'future_map') {
+  if (!YANDEX_STYLES[type]) throw new Error('Unknown Yandex Maps style.');
   // The default Yandex projection is elliptical Mercator; explicitly request
   // Web Mercator so the tiles align with every history overlay.
-  const tiles = () => [`yandex-tiles://tiles.api-maps.yandex.ru/v1/tiles/?apikey=${encodeURIComponent(apiKey)}&lang=en_US&l=map&projection=web_mercator&maptype=future_map&z={z}&x={x}&y={y}`];
+  const tiles = () => [`yandex-tiles://tiles.api-maps.yandex.ru/v1/tiles/?apikey=${encodeURIComponent(apiKey)}&lang=en_US&l=map&projection=web_mercator&maptype=${type}&z={z}&x={x}&y={y}`];
   const attribution = async map => {
     const center = map.getCenter();
     const url = `https://yandex.com/maps/?ll=${encodeURIComponent(`${center.lng},${center.lat}`)}&z=${Math.max(0, Math.min(20, map.getZoom() + 1)).toFixed(2)}`;
     return `© Yandex · <a href="https://yandex.ru/legal/maps_termsofuse/">Terms of use</a> · <a href="${url}" target="_blank" rel="noopener">Open in Maps ↗</a>`;
   };
-  return {name: 'Yandex Maps', provider: 'Yandex', tiles, attribution,
-    async style(map) {
-      const style = raster(tiles()[0], '', 20);
-      style.metadata = {providerAttribution: await attribution(map)};
-      return style;
-    },
-  };
+  return {name: `Yandex ${YANDEX_STYLES[type]}`, detail: YANDEX_STYLES[type], provider: 'Yandex', group: 'roads', tiles, attribution,
+    style: map => attributedRaster(map, tiles, attribution, 20)};
 }
-if (MAP_CONFIG.yandexTilesApiKey) MAPS.yandex = createYandexProvider(MAP_CONFIG.yandexTilesApiKey);
+if (MAP_CONFIG.yandexTilesApiKey) for (const type of Object.keys(YANDEX_STYLES)) {
+  MAPS[type === 'future_map' ? 'yandex' : `yandex-${type}`] = createYandexProvider(MAP_CONFIG.yandexTilesApiKey, type);
+}
 
-const nativeProvider = (sdk, apiKey, mapType, name) => ({
-  name, provider: sdk === 'google' ? 'Google' : 'Yandex',
-  native: {sdk, apiKey, mapType}, style: {version: 8, sources: {}, layers: []},
+const nativeProvider = (sdk, apiKey, mapType, name, group, colorScheme = 'LIGHT') => ({
+  name, group, provider: sdk === 'google' ? 'Google' : 'Yandex',
+  native: {sdk, apiKey, mapType, colorScheme}, style: {version: 8, sources: {}, layers: []},
 });
 if (MAP_CONFIG.googleMapsJavaScriptApiKey) {
-  MAPS['google-satellite'] = nativeProvider('google', MAP_CONFIG.googleMapsJavaScriptApiKey, 'satellite', 'Google satellite');
-  MAPS['google-hybrid'] = nativeProvider('google', MAP_CONFIG.googleMapsJavaScriptApiKey, 'hybrid', 'Google hybrid');
+  MAPS['google-satellite'] = nativeProvider('google', MAP_CONFIG.googleMapsJavaScriptApiKey, 'satellite', 'Google satellite', 'satellite');
+  MAPS['google-hybrid'] = nativeProvider('google', MAP_CONFIG.googleMapsJavaScriptApiKey, 'hybrid', 'Google hybrid', 'hybrid');
+  for (const mapType of ['roadmap', 'terrain']) {
+    const detail = `${mapType === 'roadmap' ? 'Roadmap' : 'Terrain'} dark`;
+    MAPS[`google-${mapType}-dark`] = {...nativeProvider('google', MAP_CONFIG.googleMapsJavaScriptApiKey, mapType, `Google ${detail}`, mapType === 'terrain' ? 'terrain' : 'dark', 'DARK'), detail};
+  }
 }
 if (MAP_CONFIG.yandexJavaScriptApiKey) {
-  MAPS['yandex-satellite'] = nativeProvider('yandex', MAP_CONFIG.yandexJavaScriptApiKey, 'yandex#satellite', 'Yandex satellite');
-  MAPS['yandex-hybrid'] = nativeProvider('yandex', MAP_CONFIG.yandexJavaScriptApiKey, 'yandex#hybrid', 'Yandex hybrid');
+  MAPS['yandex-satellite'] = nativeProvider('yandex', MAP_CONFIG.yandexJavaScriptApiKey, 'yandex#satellite', 'Yandex satellite', 'satellite');
+  MAPS['yandex-hybrid'] = nativeProvider('yandex', MAP_CONFIG.yandexJavaScriptApiKey, 'yandex#hybrid', 'Yandex hybrid', 'hybrid');
 }
 
 const AZURE_STYLES = {
-  road: {name: 'Azure Maps', tileset: 'microsoft.base.road', maxzoom: 22},
-  dark: {name: 'Azure dark', tileset: 'microsoft.base.darkgrey', maxzoom: 22},
-  satellite: {name: 'Azure satellite', tileset: 'microsoft.imagery', minzoom: 1, maxzoom: 19},
-  hybrid: {name: 'Azure hybrid', tileset: 'microsoft.imagery', labels: 'microsoft.base.hybrid.road', minzoom: 1, maxzoom: 19},
-  relief: {name: 'Azure relief', tileset: 'microsoft.terra.main', maxzoom: 6, tileSize: 512},
+  road: {name: 'Azure Maps', group: 'roads', tileset: 'microsoft.base.road', maxzoom: 22},
+  dark: {name: 'Azure dark', group: 'dark', tileset: 'microsoft.base.darkgrey', maxzoom: 22},
+  satellite: {name: 'Azure satellite', group: 'satellite', tileset: 'microsoft.imagery', minzoom: 1, maxzoom: 19},
+  hybrid: {name: 'Azure hybrid', group: 'hybrid', tileset: 'microsoft.imagery', labels: 'microsoft.base.hybrid.road', minzoom: 1, maxzoom: 19},
+  relief: {name: 'Azure relief', group: 'terrain', detail: 'Shaded relief', tileset: 'microsoft.terra.main', maxzoom: 6, tileSize: 512},
 };
 export function createAzureProvider(apiKey, type = 'road', fetcher = globalThis.fetch) {
   const spec = AZURE_STYLES[type];
@@ -153,15 +175,14 @@ export function createAzureProvider(apiKey, type = 'road', fetcher = globalThis.
     // Relief can return an empty list; still show the Microsoft provider credit.
     return [`<a href="https://www.microsoft.com/maps/product/terms.html">©${new Date().getUTCFullYear()} Microsoft Azure Maps</a>`, ...copyrights].join(' · ');
   }
-  return {name: spec.name, provider: 'Azure', tiles, attribution,
+  return {name: spec.name, group: spec.group, detail: spec.detail, provider: 'Azure', tiles, attribution,
     async style(map) {
-      const style = raster(tiles()[0], '', spec.maxzoom, tileSize);
+      const style = await attributedRaster(map, tiles, attribution, spec.maxzoom, tileSize);
       style.sources.basemap.minzoom = spec.minzoom ?? 0;
       if (spec.labels) {
         style.sources.labels = {type: 'raster', tiles: [tile(spec.labels)], tileSize: 256, maxzoom: 22};
         style.layers.push({id: 'basemap-labels', type: 'raster', source: 'labels'});
       }
-      style.metadata = {providerAttribution: await attribution(map)};
       return style;
     },
   };
@@ -170,14 +191,47 @@ if (MAP_CONFIG.azureMapsSubscriptionKey) for (const type of Object.keys(AZURE_ST
   MAPS[type === 'road' ? 'azure' : `azure-${type}`] = createAzureProvider(MAP_CONFIG.azureMapsSubscriptionKey, type);
 }
 
-// Group by view, keeping provider order consistent and unavailable maps hidden.
+const ESRI_STYLES = {
+  streets: ['Streets', 'roads'], navigation: ['Navigation', 'roads'], 'light-gray': ['Light gray', 'roads'],
+  topographic: ['Topographic', 'terrain'], outdoor: ['Outdoor', 'terrain'], terrain: ['Terrain', 'terrain'],
+  'hillshade-light': ['Hillshade light', 'terrain'], 'hillshade-dark': ['Hillshade dark', 'terrain'],
+  'streets-night': ['Streets night', 'dark'], 'navigation-night': ['Navigation night', 'dark'], 'dark-gray': ['Dark gray', 'dark'],
+};
+export function createEsriProvider(apiKey, type, fetcher = globalThis.fetch) {
+  if (!ESRI_STYLES[type]) throw new Error('Unknown Esri basemap style.');
+  const [detail, group] = ESRI_STYLES[type];
+  return {name: `Esri ${detail}`, provider: 'Esri', detail, group,
+    async style() {
+      // echoToken authenticates tiles and glyphs without a request interceptor.
+      const hillshade = type.startsWith('hillshade-');
+      const path = hillshade ? type.replace('hillshade-', 'hillshade/') : type;
+      const query = new URLSearchParams({token: apiKey, echoToken: 'true'});
+      if (!hillshade) query.set('language', 'en');
+      const response = await fetcher(`https://basemapstyles-api.arcgis.com/arcgis/rest/services/styles/v2/styles/arcgis/${path}?${query}`, {signal: AbortSignal.timeout(15000)});
+      if (!response.ok) throw new Error(`Esri Maps HTTP ${response.status}. Check the basemap key, expiry and website restrictions.`);
+      const style = await response.json();
+      const sources = Object.values(style.sources ?? {});
+      if (style.version !== 8 || !style.layers?.length || !sources.length) throw new Error('Esri did not return a valid basemap style. Check the key or free-tier allowance.');
+      for (const source of sources) {
+        // The service supplies authenticated tiles alongside an unauthenticated
+        // TileJSON URL. Use the supplied tiles, including their data credits.
+        if (source.tiles?.length) delete source.url;
+        delete source.copyrightText;
+      }
+      const first = sources[0];
+      first.attribution = `<a href="https://www.esri.com/">Powered by Esri</a>${first.attribution ? ` · ${first.attribution}` : ''}`;
+      return style;
+    },
+  };
+}
+if (MAP_CONFIG.esriApiKey) for (const type of Object.keys(ESRI_STYLES)) MAPS[`esri-${type}`] = createEsriProvider(MAP_CONFIG.esriApiKey, type);
+
+// Each style owns its tab; insertion order keeps a provider's main styles first.
+const providers = ['Google', 'Yandex', 'OpenStreetMap', 'Esri', 'Azure', 'Thunderforest', 'OpenFreeMap', 'OpenTopoMap', 'VersaTiles'];
+const choices = Object.keys(MAPS).sort((a, b) => providers.indexOf(MAPS[a].provider) - providers.indexOf(MAPS[b].provider));
 export const MAP_GROUPS = [
-  {id: 'roads', name: 'Roads', maps: ['google', 'yandex', 'osm', 'azure', 'streets', 'bright', 'light']},
-  {id: 'terrain', name: 'Terrain', maps: ['google-terrain', 'azure-relief']},
-  {id: 'satellite', name: 'Satellite', maps: ['google-satellite', 'yandex-satellite', 'azure-satellite', 'satellite']},
-  {id: 'hybrid', name: 'Hybrid · satellite with labels', maps: ['google-hybrid', 'yandex-hybrid', 'azure-hybrid']},
-  {id: 'dark', name: 'Dark', maps: ['azure-dark', 'dark']},
-].map(group => ({...group, maps: group.maps.filter(key => MAPS[key])})).filter(group => group.maps.length);
+  ['roads', 'Roads'], ['terrain', 'Terrain'], ['satellite', 'Satellite'], ['hybrid', 'Hybrid · satellite with labels'], ['dark', 'Dark'],
+].map(([id, name]) => ({id, name, maps: choices.filter(key => MAPS[key].group === id)})).filter(group => group.maps.length);
 export const MAP_ORDER = MAP_GROUPS.flatMap(group => group.maps);
 
 // Spread requests below the free Tiles API's 30 requests/second allowance.

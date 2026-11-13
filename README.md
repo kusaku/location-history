@@ -12,7 +12,7 @@ Explore your Google Timeline location history in the browser: heatmaps, hexagon 
 - **Track quality:** remove outliers, or also suppress stationary GPS drift.
 - **Place history:** click a hexagon or draw an area for stays, recorded days, time spent, track length, and average/median speed. Explore activity as a calendar or table.
 - **Large histories:** merge several exports, up to five million locations, without a server.
-- **Base maps:** OpenFreeMap, OpenStreetMap, Esri, Azure Maps, Google Maps and Yandex Maps.
+- **Base maps:** OpenFreeMap, OpenStreetMap, OpenTopoMap, Thunderforest, VersaTiles, Esri, Azure Maps, Google Maps and Yandex Maps.
 
 ## Supported files
 

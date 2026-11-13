@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createGoogleProvider, createAzureProvider, googleViewport, raiseBasemapLabels, paintHistory, fitHistoryBounds, MAPS, MAP_GROUPS, MAP_ORDER} from '../js/maps.mjs';
+import {readFile, readdir} from 'node:fs/promises';
+import {createGoogleProvider, createAzureProvider, createEsriProvider, createThunderforestProvider, googleViewport, raiseBasemapLabels, paintHistory, fitHistoryBounds, MAPS, MAP_GROUPS, MAP_ORDER} from '../js/maps.mjs';
 
 const bounds = (west = 13, east = 14, south = 52, north = 53) => ({getWest: () => west, getEast: () => east, getSouth: () => south, getNorth: () => north});
 const map = {getBounds: () => bounds(), getZoom: () => 10.5};
@@ -138,7 +139,7 @@ test('Google errors do not expose credentials or omit mandatory attribution', as
   await assert.rejects(noCredit.style(map), /required data attribution/);
 });
 
-test('Yandex uses Web Mercator and preserves terms and map links', async () => {
+test('Yandex styles use Web Mercator and preserve terms and map links', async () => {
   const {createYandexProvider} = await import('../js/maps.mjs');
   const provider = createYandexProvider('test-key');
   const style = await provider.style({getCenter: () => ({lng: 13.4, lat: 52.5}), getZoom: () => 10});
@@ -147,6 +148,12 @@ test('Yandex uses Web Mercator and preserves terms and map links', async () => {
   assert.match(style.metadata.providerAttribution, /Terms of use/);
   assert.match(style.metadata.providerAttribution, /Open in Maps/);
   assert.match(style.metadata.providerAttribution, /13.4%2C52.5/);
+  for (const type of ['map', 'driving', 'transit', 'admin']) {
+    const alternate = await createYandexProvider('test-key', type).style({getCenter: () => ({lng: 13.4, lat: 52.5}), getZoom: () => 10});
+    assert.match(alternate.sources.basemap.tiles[0], new RegExp(`maptype=${type}&`));
+    assert.equal(alternate.metadata.providerAttribution, style.metadata.providerAttribution);
+  }
+  assert.throws(() => createYandexProvider('test-key', 'missing'), /Unknown Yandex Maps style/);
 });
 
 test('Yandex tile requests are paced, cancellable and return cache headers', async () => {
@@ -211,14 +218,92 @@ test('Azure relief accepts empty contributor attribution and uses the 512px tile
   assert.equal(style.sources.basemap.tileSize, 512);
 });
 
-test('map choices group views with consistent provider order and no unavailable or ambiguous option', () => {
+test('map choices keep providers together in consistent order without unavailable or duplicate options', () => {
   assert.deepEqual(MAP_GROUPS.map(group => group.id), ['roads', 'terrain', 'satellite', 'hybrid', 'dark']);
-  assert.deepEqual(MAP_ORDER.slice(0, 4), ['google', 'yandex', 'osm', 'azure']);
-  assert.deepEqual(MAP_GROUPS.find(group => group.id === 'satellite').maps, ['google-satellite', 'yandex-satellite', 'azure-satellite', 'satellite']);
+  const providerOrder = ['Google', 'Yandex', 'OpenStreetMap', 'Esri', 'Azure', 'Thunderforest', 'OpenFreeMap', 'OpenTopoMap', 'VersaTiles'];
+  for (const group of MAP_GROUPS) {
+    for (const key of group.maps) assert.equal(MAPS[key].group, group.id);
+    const providers = group.maps.map(key => MAPS[key].provider).filter((name, i, all) => name !== all[i - 1]);
+    assert.equal(new Set(providers).size, providers.length, `${group.id}: provider variants stay adjacent`);
+    assert.deepEqual(providers, [...providers].sort((a, b) => providerOrder.indexOf(a) - providerOrder.indexOf(b)), group.id);
+  }
+  assert.ok(MAP_GROUPS.find(group => group.id === 'terrain').maps.includes('google-terrain-dark'));
+  assert.deepEqual(MAP_GROUPS.find(group => group.id === 'satellite').maps, ['google-satellite', 'yandex-satellite', 'satellite', 'azure-satellite']);
   assert.deepEqual(MAP_GROUPS.find(group => group.id === 'hybrid').maps, ['google-hybrid', 'yandex-hybrid', 'azure-hybrid']);
   assert.equal(MAP_ORDER.length, Object.keys(MAPS).length); assert.equal(new Set(MAP_ORDER).size, MAP_ORDER.length);
   assert.equal(MAPS.satellite.name, 'Esri satellite');
   for (const key of MAP_ORDER) assert.ok(MAPS[key].provider);
+});
+
+test('Esri styles use authenticated resources directly and retain provider and data credits', async () => {
+  for (const type of ['streets', 'streets-night', 'outdoor', 'topographic', 'terrain', 'hillshade-light', 'hillshade-dark', 'light-gray', 'dark-gray', 'navigation', 'navigation-night']) {
+    const provider = createEsriProvider('test-key', type, async url => {
+      const request = new URL(url);
+      assert.ok(request.pathname.endsWith(`/arcgis/${type.replace(/^hillshade-/, 'hillshade/')}`));
+      assert.equal(request.searchParams.get('token'), 'test-key');
+      assert.equal(request.searchParams.get('echoToken'), 'true');
+      const hillshade = type.startsWith('hillshade-');
+      assert.equal(request.searchParams.get('language'), hillshade ? null : 'en');
+      return ok({version: 8, sources: {esri: {type: hillshade ? 'raster' : 'vector', url: 'https://example.com/unauthenticated', tiles: ['https://example.com/{z}/{x}/{y}?token=test-key'], attribution: 'Esri, © OpenStreetMap contributors', copyrightText: 'redundant'}}, layers: [{id: 'land', type: hillshade ? 'raster' : 'fill', source: 'esri'}]});
+    });
+    const style = await provider.style();
+    assert.equal(provider.native, undefined);
+    assert.equal(style.sources.esri.url, undefined);
+    assert.equal(style.sources.esri.copyrightText, undefined);
+    assert.match(style.sources.esri.tiles[0], /token=test-key$/);
+    assert.match(style.sources.esri.attribution, /Powered by Esri/);
+    assert.match(style.sources.esri.attribution, /© OpenStreetMap contributors/);
+  }
+});
+
+test('Esri rejects service errors without exposing the browser key', async () => {
+  assert.throws(() => createEsriProvider('test-key', 'missing'), /Unknown Esri/);
+  for (const response of [{ok: false, status: 403}, ok({error: {code: 498, message: 'secret-test-key'}})]) {
+    const provider = createEsriProvider('secret-test-key', 'streets', async () => response);
+    await assert.rejects(provider.style(), error => /Esri/.test(error.message) && !error.message.includes('secret-test-key'));
+  }
+});
+
+test('configured Thunderforest styles use one raster source, encoded keys, attribution and the appropriate view', () => {
+  const styles = {cycle: 'terrain', outdoors: 'terrain', landscape: 'terrain', transport: 'roads', atlas: 'roads', 'atlas-canvas': 'roads', 'mobile-atlas': 'roads', neighbourhood: 'roads', pioneer: 'roads', 'transport-dark': 'dark'};
+  for (const [type, view] of Object.entries(styles)) {
+    const provider = createThunderforestProvider('test key&value', type), {style} = provider;
+    assert.equal(provider.native, undefined);
+    assert.equal(Object.keys(style.sources).length, 1);
+    const source = style.sources.basemap;
+    assert.equal(source.type, 'raster'); assert.equal(source.tileSize, 256); assert.equal(source.maxzoom, 22);
+    assert.equal(source.tiles[0], `https://api.thunderforest.com/${type}/{z}/{x}/{y}.png?apikey=test%20key%26value`);
+    assert.match(source.attribution, /Thunderforest/); assert.match(source.attribution, /© OpenStreetMap contributors/);
+    if (MAPS[`thunderforest-${type}`]) assert.ok(MAP_GROUPS.find(group => group.id === view).maps.includes(`thunderforest-${type}`), type);
+  }
+  assert.throws(() => createThunderforestProvider('test-key', 'missing'), /Unknown Thunderforest/);
+  assert.equal(MAPS.opentopomap.style.sources.basemap.maxzoom, 17);
+});
+
+test('every standalone VersaTiles preset resolves its own sources, assets, attribution and projection', async () => {
+  const providers = Object.entries(MAPS).filter(([, map]) => map.provider === 'VersaTiles' && typeof map.style === 'string');
+  const files = (await readdir(new URL('../data/', import.meta.url))).filter(file => /^versatiles-.*\.json$/.test(file));
+  assert.equal(providers.length, 3);
+  assert.equal(files.length, providers.length);
+  assert.deepEqual(new Set(files), new Set(providers.map(([, map]) => new URL(map.style).pathname.split('/').at(-1))));
+  for (const [key, {style: url, native}] of providers) {
+    const style = JSON.parse(await readFile(new URL(url), 'utf8'));
+    assert.equal(native, undefined);
+    assert.equal(style.version, 8, key);
+    assert.equal(style.name, key);
+    assert.equal(style.metadata['versatiles:options'].theme, key.replace('versatiles-', ''));
+    assert.equal(style.projection.type, 'mercator', key);
+    assert.equal(style.sky, undefined, key);
+    assert.equal(new Set(style.layers.map(layer => layer.id)).size, style.layers.length, key);
+    assert.match(style.glyphs, /^https:\/\//);
+    for (const sprite of style.sprite) assert.match(sprite.url, /^https:\/\//);
+    for (const source of Object.values(style.sources)) {
+      assert.ok(source.attribution, key);
+      assert.equal(source.url, undefined, 'TileJSON references must be inlined, including their attribution');
+      for (const tile of source.tiles) assert.match(tile, /^https:\/\//);
+    }
+    for (const layer of style.layers) if (layer.source) assert.ok(style.sources[layer.source], `${key}: ${layer.source}`);
+  }
 });
 
 test('incremental control changes match a full paint with fewer map style updates', () => {

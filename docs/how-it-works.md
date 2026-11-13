@@ -9,7 +9,7 @@ index.html   Interface and in-app Guide
 js/          App, worker, import, calculations, maps and controls
 css/         Styles
 images/      Decorative map previews
-data/        Public sample history
+data/        Public sample history and standalone map-style JSON
 scripts/     Sample generator
 tests/       Node tests and benchmark
 docs/        This document
@@ -76,9 +76,15 @@ Lines are simplified below one pixel at the current zoom. **Smooth** draws accur
 
 ## Maps
 
-[MapLibre GL JS](https://maplibre.org/) 6.15.0, pinned from jsDelivr, draws every overlay. The Google and Yandex SDKs load only for their satellite and hybrid views. Azure, Esri, OpenStreetMap and OpenFreeMap need no extra renderer. OpenFreeMap is the default base map.
+[MapLibre GL JS](https://maplibre.org/) 6.15.0, pinned from jsDelivr, draws every overlay. Google’s existing SDK handles satellite, hybrid and dark roadmap/terrain; Yandex’s SDK handles satellite and hybrid. They load on demand and only the active map follows the camera. Google reuses one map per immutable colour scheme. Other providers use ordinary raster tiles or MapLibre styles. OpenFreeMap Midnight is the default base map; Fiord is also available.
+
+Each style declares its tab and preview label in the catalogue. Tabs are derived from those entries in provider order; raster providers share the attribution/session setup.
+
+OpenTopoMap requires no key. Thunderforest styles use standard raster tiles with the same browser key and Thunderforest/OpenStreetMap attribution. OpenCycleMap, Outdoors and Landscape are in Terrain; Transport Dark is in Dark; the rest are in Roads. The free Hobby plan shares 150,000 tile requests/month across styles without a payment card or surge charges; exceeding quota prompts an upgrade recommendation rather than a hard cutoff. VersaTiles offers Toner for a light, clearly labelled map, Colorful Dark for coloured roads, and Gray Dark for a neutral dark background. Their JSON presets, exported from the public styler on 2026-11-13, load only on selection, use Mercator and preserve source attribution. No additional SDK or style generator runs in the app.
 
 Provider keys in `js/map-config.mjs` are public browser keys. Restrict their APIs, origins and quotas in each provider's console, and keep provider attribution visible. Free allowances are not universal spending caps.
+
+Yandex’s roads, original roads, driving, transit and administrative tiles share the same paced loader. Esri styles, including light/dark hillshade, load directly from its Basemap Styles service with authenticated resources and data attribution; no Esri SDK or request interceptor is used. The Esri key allows basemaps only on `https://kusaku.su` and `http://localhost:8000`, expires on 2027-11-12, and pay-as-you-go is disabled. Azure’s additional night, light-gray and high-contrast styles require its Web SDK or undocumented style substitutions, so they are omitted.
 
 ## Sample data
 

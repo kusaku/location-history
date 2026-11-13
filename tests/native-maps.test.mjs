@@ -32,10 +32,13 @@ test('Google SDK renders satellite/hybrid with fractional camera updates and nat
   }, event: {trigger: (_, name) => calls.push(name), clearInstanceListeners: () => calls.push('cleared')}};
   const renderer = createNativeRenderer('google', sdk, host, map, 'satellite');
   assert.equal(calls[0].mapTypeId, 'satellite'); assert.equal(calls[0].isFractionalZoomEnabled, true);
+  assert.equal(calls[0].colorScheme, 'LIGHT');
   map.center = {lat: 40, lng: -74}; map.zoom = 12.5; renderer.sync();
   assert.deepEqual(calls[1], {center: {lat: 40, lng: -74}, zoom: 13.5, tilt: 0, heading: 0});
   renderer.setType('hybrid'); renderer.resize(); renderer.destroy();
   assert.deepEqual(calls.slice(2), ['hybrid', 'resize', 'cleared']); assert.equal(host.cleared, true);
+  createNativeRenderer('google', sdk, host, map, 'terrain', 'DARK');
+  assert.equal(calls.at(-1).colorScheme, 'DARK');
 });
 
 test('Yandex SDK explicitly uses spherical Mercator, latitude/longitude ordering and fractional zoom', () => {
@@ -86,10 +89,15 @@ test('native map lifecycle reuses SDK instances and syncs only the visible provi
   manager.activate(satellite); assert.equal(hosts[0].hidden, false); assert.equal(map.operations.at(-1), 0);
   map.emit('move'); assert.equal(renderers[0].syncs, 2);
   manager.activate(hybrid); assert.equal(renderers.length, 1); assert.deepEqual(renderers[0].types, ['satellite', 'hybrid']);
+  const [darkRoad, darkTerrain] = await Promise.all(['roadmap', 'terrain'].map(mapType => manager.prepare({sdk: 'google', apiKey: 'test-key', mapType, colorScheme: 'DARK'})));
+  assert.equal(renderers.length, 2); assert.equal(darkRoad.record, darkTerrain.record);
+  assert.notEqual(darkRoad.record, satellite.record);
+  manager.activate(darkRoad); manager.activate(darkTerrain);
+  assert.deepEqual(renderers[1].types, ['roadmap', 'terrain']);
   const yandex = await manager.prepare({sdk: 'yandex', apiKey: 'test-key', mapType: 'yandex#satellite'});
   manager.activate(yandex); const oldSyncs = renderers[0].syncs; map.emit('move');
-  assert.equal(renderers[0].syncs, oldSyncs); assert.equal(hosts[0].hidden, true); assert.equal(hosts[1].hidden, false);
-  manager.activate(null); assert.equal(map.operations.at(-1), 60); const newSyncs = renderers[1].syncs; map.emit('move');
-  assert.equal(renderers[1].syncs, newSyncs);
+  assert.equal(renderers[0].syncs, oldSyncs); assert.equal(hosts[0].hidden, true); assert.equal(hosts[1].hidden, true); assert.equal(hosts[2].hidden, false);
+  manager.activate(null); assert.equal(map.operations.at(-1), 60); const newSyncs = renderers[2].syncs; map.emit('move');
+  assert.equal(renderers[2].syncs, newSyncs);
   manager.destroy(); assert.ok(hosts.every(host => host.removed)); assert.ok(renderers.every(renderer => renderer.destroyed));
 });

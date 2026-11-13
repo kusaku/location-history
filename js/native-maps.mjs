@@ -1,4 +1,4 @@
-// Satellite imagery is rendered by the supported provider SDKs. MapLibre keeps
+// Native basemaps are rendered by the supported provider SDKs. MapLibre keeps
 // rendering local history on a transparent, synchronized Mercator overlay.
 const pendingSDKs = new Map();
 
@@ -35,11 +35,11 @@ export function loadNativeSDK(provider, key, document = globalThis.document, win
   return promise;
 }
 
-export function createNativeRenderer(provider, sdk, host, map, type) {
+export function createNativeRenderer(provider, sdk, host, map, type, colorScheme = 'LIGHT') {
   const camera = nativeCamera(map);
   if (provider === 'google') {
     const native = new sdk.Map(host, {
-      center: {lat: camera.lat, lng: camera.lng}, zoom: camera.zoom, mapTypeId: type,
+      center: {lat: camera.lat, lng: camera.lng}, zoom: camera.zoom, mapTypeId: type, colorScheme,
       disableDefaultUI: true, clickableIcons: false, gestureHandling: 'none',
       keyboardShortcuts: false, isFractionalZoomEnabled: true, tilt: 0, heading: 0,
     });
@@ -64,8 +64,8 @@ export function createNativeRenderer(provider, sdk, host, map, type) {
   };
 }
 
-// Cache one instance per SDK: switching satellite/hybrid does not create another
-// billable map load. The inactive SDK does not follow map movements.
+// Google colorScheme is immutable. Reuse one instance per scheme, created on
+// demand; switching map types reuses it. Only the active map follows movements.
 export function createNativeMaps(map, workspace, onError, {load = loadNativeSDK, render = createNativeRenderer} = {}) {
   const records = new Map(), preparing = new Map();
   const maxPitch = map.getMaxPitch();
@@ -77,22 +77,23 @@ export function createNativeMaps(map, workspace, onError, {load = loadNativeSDK,
   const authFailure = () => { if (active?.provider === 'google') onError('Google Maps authorization failed. Check API activation and browser-key restrictions.'); };
   if (globalThis.window) globalThis.window.gm_authFailure = authFailure;
   return {
-    async prepare({sdk: provider, apiKey, mapType}) {
-      if (!records.has(provider)) {
-        if (!preparing.has(provider)) preparing.set(provider, (async () => {
+    async prepare({sdk: provider, apiKey, mapType, colorScheme = 'LIGHT'}) {
+      const key = `${provider}:${colorScheme}`;
+      if (!records.has(key)) {
+        if (!preparing.has(key)) preparing.set(key, (async () => {
           const sdk = await load(provider, apiKey);
           const host = workspace.ownerDocument.createElement('div');
           host.className = `native-basemap native-${provider}`;
           host.style.visibility = 'hidden'; workspace.prepend(host);
           try {
-            const renderer = render(provider, sdk, host, map, mapType);
+            const renderer = render(provider, sdk, host, map, mapType, colorScheme);
             host.hidden = true; host.style.visibility = '';
-            records.set(provider, {provider, host, renderer});
+            records.set(key, {provider, host, renderer});
           } catch (error) { host.remove(); throw error; }
-        })().finally(() => preparing.delete(provider)));
-        await preparing.get(provider);
+        })().finally(() => preparing.delete(key)));
+        await preparing.get(key);
       }
-      return {record: records.get(provider), mapType};
+      return {record: records.get(key), mapType};
     },
     activate(prepared = null) {
       active = prepared?.record ?? null;

@@ -1,6 +1,6 @@
-import {MAPS, MAP_GROUPS, MAP_ORDER, PALETTES, createYandexTileLoader, raiseBasemapLabels, paintHistory, fitHistoryBounds, accuracyCircle} from './maps.mjs?v=39';
+import {MAPS, MAP_GROUPS, MAP_ORDER, PALETTES, createYandexTileLoader, raiseBasemapLabels, paintHistory, fitHistoryBounds, accuracyCircle} from './maps.mjs?v=50';
 import {createPlaceHistory} from './place-history.mjs?v=46';
-import {createNativeMaps} from './native-maps.mjs?v=2';
+import {createNativeMaps} from './native-maps.mjs?v=3';
 import {DAY, SPEED_STOPS, SPEED_UNKNOWN} from './data.mjs?v=42';
 import {resizeWindow, shiftWindow, dragWindow, parseDay, formatDay} from './timeline.mjs?v=43';
 import {loadSettings, saveSettings, dateSelection, RADIUS_MIN} from './settings.mjs?v=47';
@@ -202,7 +202,7 @@ async function refreshAttribution() {
   }
 }
 function showBasemap(key) {
-  const group = MAP_GROUPS.find(({maps}) => maps.includes(key)).id;
+  const group = MAPS[key].group;
   selectTab($('map-views'), $(`view-${group}`));
   for (const panel of $('basemaps').children) panel.hidden = panel.id !== `maps-${group}`;
   for (const button of document.querySelectorAll('[data-map]')) button.setAttribute('aria-pressed', String(button.dataset.map === key));
@@ -265,7 +265,7 @@ function buildBasemaps() {
   const preview = new URL('../images/map-previews.svg?v=1', import.meta.url).href;
   for (const group of MAP_GROUPS) {
     const cards = group.maps.map(key => {
-      const {name, provider} = MAPS[key], detail = provider === 'OpenFreeMap' ? name : key === 'azure-relief' ? 'Shaded relief' : '';
+      const {name, provider, detail = ''} = MAPS[key];
       const swatch = h('span', {className: `map-swatch provider-${provider.toLowerCase()} style-${key}`, 'aria-hidden': 'true'});
       swatch.innerHTML = `<svg viewBox="0 0 160 80" preserveAspectRatio="xMidYMid slice"><use href="${preview}#${group.id}"/></svg>`;
       return h('button', {

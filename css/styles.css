@@ -170,12 +170,46 @@ select, input:not([type=range], [type=file]) { min-height: var(--tap); padding: 
   --terrain-low: #e2decf; --terrain-mid: #bfc8af; --terrain-high: #c4b5a0; --terrain-peak: #eee4cd; --terrain-contour: #958574;
   --image-land: #2d4847; --field-a: #627c68; --field-b: #3c6057; --field-c: #95a390; --image-city: #596d78; --image-roof: #a5b7be; --image-water: #173d63; --image-shore: #6a8995; --hybrid-road: #ffddb1;
 }
-.provider-esri { --image-land: #594c3b; --field-a: #9e8b59; --field-b: #726846; --field-c: #b6a17c; --image-city: #81796c; --image-roof: #c9bda4; --image-water: #31575b; --image-shore: #9a9e83; }
-.provider-openfreemap { --map-land: #edf0e2; --map-block: #d9dfcf; --map-park: #b9d9c3; --map-water: #a8d9dd; --map-highway: #fff5c3; --map-casing: #e3bd82; }
-.style-bright { --map-land: #f3ecd2; --map-block: #e5ddc0; --map-park: #c7d795; --map-water: #99d8e3; --map-highway: #ffdc86; --map-casing: #efa963; }
-.style-light { --map-land: #f1f0ed; --map-block: #e5e3e0; --map-park: #dedfd6; --map-water: #cbdce1; --map-highway: #fff; --map-casing: #dad8d0; --map-label: #89918b; }
+.provider-esri {
+  --map-land: #f0eee6; --map-block: #e2ded4; --map-park: #c5d7aa; --map-water: #abd3df; --map-road: #fff; --map-highway: #eac77e; --map-casing: #cbb78c; --map-label: #59616a;
+  --terrain-low: #e5e6cc; --terrain-mid: #b8c99d; --terrain-high: #c6b59d; --terrain-peak: #f1e8d8; --terrain-contour: #a0947f;
+  --image-land: #594c3b; --field-a: #9e8b59; --field-b: #726846; --field-c: #b6a17c; --image-city: #81796c; --image-roof: #c9bda4; --image-water: #31575b; --image-shore: #9a9e83;
+}
+.provider-openfreemap { --map-land: #f8f4f0; --map-block: #dcd9d5; --map-park: #b0d59a; --map-water: #9ebdff; --map-highway: #fea; --map-casing: #e9ac77; }
+.style-bright { --map-block: #dfdbd7; --map-park: #c7dfa7; --map-water: #aecfe2; --map-highway: #fc8; --map-casing: #e9ac77; }
+.style-light { --map-land: #f2f3f0; --map-block: #eaeae5; --map-park: #dedfd6; --map-water: #c2c8ca; --map-highway: #fff; --map-casing: #d5d5d5; --map-label: #89918b; }
 .style-azure-dark { --map-land: #26313e; --map-block: #303e4d; --map-park: #324644; --map-water: #142a3e; --map-road: #536477; --map-highway: #9fadc4; --map-casing: #1d2837; --map-label: #cad3df; }
-.style-dark { --map-land: #171b20; --map-block: #23272e; --map-park: #26342c; --map-water: #0d1723; --map-road: #40454d; --map-highway: #777d89; --map-casing: #12151b; --map-label: #a9aeb7; }
+.style-dark { --map-land: #0c0c0c; --map-block: #0a0a0a; --map-park: #202020; --map-water: #1b1b1d; --map-road: #303030; --map-highway: #181818; --map-casing: #3c3c3c; --map-label: #999; }
+.style-fiord { --map-land: #45516e; --map-block: #303757; --map-park: #3d505b; --map-water: #38435c; --map-road: #596683; --map-highway: #3b4359; --map-casing: #59678c; --map-label: #b7c9d7; }
+.style-yandex-map { --map-land: #f9f4e6; --map-block: #e9e2d2; --map-water: #9dcce7; --map-highway: #ffcc66; }
+.style-yandex-driving { --map-land: #f2f1eb; --map-park: #e0e5d7; --map-highway: #ffc940; --map-casing: #d6af46; }
+.style-yandex-transit { --map-road: #d8d6d0; --map-highway: #b37ac5; --map-casing: #935cad; }
+.style-yandex-admin { --map-land: #f8f8f2; --map-block: #e5e5df; --map-park: #dfecc5; --map-highway: #ffe6a0; --map-casing: #afa8cf; }
+:is(.style-google-roadmap-dark, .style-google-terrain-dark) { --map-land: #202124; --map-block: #303134; --map-park: #263c30; --map-water: #172c39; --map-road: #494b50; --map-highway: #8b8068; --map-casing: #292a2d; --map-label: #aeb0b4; --terrain-low: #26302d; --terrain-mid: #34423b; --terrain-high: #4d5045; --terrain-peak: #64655a; --terrain-contour: #202822; }
+:is(.style-esri-streets-night, .style-esri-navigation-night) { --map-land: #252b37; --map-block: #303747; --map-park: #293d39; --map-water: #182333; --map-road: #586071; --map-highway: #ac976e; --map-casing: #202633; --map-label: #b6bbc6; }
+.style-esri-navigation { --map-land: #edf0f4; --map-highway: #e8aa60; --map-water: #9bc4e1; }
+.style-esri-light-gray { --map-land: #ededed; --map-block: #dedede; --map-park: #e2e2df; --map-water: #d0d4d8; --map-highway: #fafafa; --map-casing: #ccc; }
+.style-esri-dark-gray { --map-land: #292929; --map-block: #333; --map-park: #303330; --map-water: #1f2226; --map-road: #505050; --map-highway: #666; --map-casing: #222; --map-label: #aaa; }
+.style-esri-terrain, .style-esri-hillshade-light, .style-esri-hillshade-dark { --map-water: transparent; --map-road: transparent; }
+.style-esri-terrain { --terrain-low: #e8e9e4; --terrain-mid: #cdcfca; --terrain-high: #dedfda; --terrain-peak: #f8f9f4; --terrain-contour: #b0b4ac; }
+.style-esri-hillshade-light { --terrain-low: #dedede; --terrain-mid: #b5b5b5; --terrain-high: #cecece; --terrain-peak: #f2f2f2; --terrain-contour: #999; }
+.style-esri-hillshade-dark { --terrain-low: #252525; --terrain-mid: #393939; --terrain-high: #505050; --terrain-peak: #707070; --terrain-contour: #222; }
+
+/* New provider previews use their map palette; no map tiles are fetched for cards. */
+.provider-opentopomap { --map-land: #eee7c9; --map-block: #dcd3b2; --map-park: #b6cfa5; --map-water: #a7cfdb; --map-road: #fffdf0; --map-highway: #e5b881; --map-casing: #b28c62; --terrain-low: #e8e6c9; --terrain-mid: #bcc79e; --terrain-high: #c3b49a; --terrain-peak: #f6f1dd; --terrain-contour: #99886c; }
+.provider-thunderforest { --map-land: #f3efdc; --map-block: #dedbcc; --map-park: #c7dda7; --map-water: #9bcde2; --map-road: #fff; --map-highway: #e0c39c; --map-casing: #bca784; --map-label: #636659; --terrain-low: #e5e4c9; --terrain-mid: #b4c99a; --terrain-high: #c7b99c; --terrain-peak: #eee8d6; --terrain-contour: #a69878; }
+.style-thunderforest-transport { --map-highway: #ca657d; --map-casing: #98576e; --map-water: #b7d8e4; }
+.style-thunderforest-atlas-canvas { --map-land: #eeede8; --map-block: #deded9; --map-park: #dce3d5; --map-water: #cbd9de; --map-highway: #faf8f2; --map-casing: #ccc7bd; }
+.style-thunderforest-mobile-atlas { --map-land: #fff; --map-block: #deded8; --map-park: #d3e4bc; --map-water: #8fbfb6; --map-road: #787d79; --map-highway: #121514; --map-casing: #070909; --map-label: #222; }
+.style-thunderforest-neighbourhood { --map-land: #e5ecd9; --map-block: #d3dbcd; --map-park: #c8e2b7; --map-water: #91c6df; --map-highway: #e9cf83; --map-casing: #cbb676; --map-label: #53645a; }
+.style-thunderforest-pioneer { --map-land: #ece1c7; --map-block: #b0c7b9; --map-park: #c9d1b0; --map-water: #b7d0cd; --map-highway: #5c6760; --map-casing: #303b35; --map-label: #576155; }
+.style-thunderforest-cycle { --map-road: #455cbb; --map-highway: #788ed4; --map-casing: #4a62ac; --terrain-contour: #8b917c; }
+.style-thunderforest-outdoors { --terrain-low: #d4dfb8; --terrain-mid: #a2bf87; --terrain-high: #b7ae8e; --terrain-peak: #e6dfcb; --map-road: #efc66e; }
+.style-thunderforest-landscape { --terrain-low: #e8e4d4; --terrain-mid: #b9c89c; --terrain-high: #c4bfae; --terrain-peak: #eeeade; --map-road: #e6b6c7; }
+.style-thunderforest-transport-dark { --map-land: #3b3049; --map-block: #31263b; --map-park: #305644; --map-water: #423d85; --map-road: #b63b48; --map-highway: #e4d354; --map-casing: #7e7837; --map-label: #e8dca4; }
+.style-versatiles-colorful-dark { --map-land: rgb(40,39,37); --map-block: rgb(43,40,38); --map-park: rgb(43,59,29); --map-water: rgb(12,28,42); --map-road: rgb(82,82,82); --map-highway: rgb(105,71,16); --map-casing: rgb(90,49,4); }
+.style-versatiles-gray-dark { --map-land: #272727; --map-block: #292929; --map-park: #303030; --map-water: #000; --map-road: #424242; --map-highway: #3a3a3a; --map-casing: #383838; }
+.style-versatiles-toner { --map-land: rgb(255,255,255); --map-block: rgb(255,252,250); --map-park: rgb(224,240,213); --map-water: rgb(216,231,247); --map-road: rgb(255,255,255); --map-highway: rgb(242,181,97); --map-casing: rgb(197,127,60); }
 
 /* ── Stage: messages, the empty state and Place history share the free map area ── */
 .toasts { grid-area: stage; z-index: 6; place-self: start center; display: grid; justify-items: center; gap: 6px; }

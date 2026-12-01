@@ -13,6 +13,9 @@ test('new visitors default to OpenFreeMap Midnight, with an available-provider f
   assert.equal(loadSettings(['dark', 'osm'], memoryStorage()).basemap, 'dark');
   assert.equal(loadSettings(['google', 'osm'], memoryStorage()).basemap, 'google');
   assert.equal(loadSettings(['osm'], memoryStorage()).basemap, 'osm');
+  const saved = loadSettings(maps, memoryStorage(JSON.stringify({basemap: 'azure-hybrid', mapGroup: 'hybrid', mode: 'points'})));
+  assert.equal(saved.basemap, 'dark');
+  assert.equal(saved.mode, 'points');
 });
 
 test('track quality migrates the old toggle, persists its allowance and rejects invalid thresholds', () => {

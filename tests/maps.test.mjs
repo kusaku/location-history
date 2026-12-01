@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile, readdir} from 'node:fs/promises';
-import {createGoogleProvider, createAzureProvider, createEsriProvider, createThunderforestProvider, googleViewport, raiseBasemapLabels, paintHistory, fitHistoryBounds, MAPS, MAP_GROUPS, MAP_ORDER} from '../js/maps.mjs';
+import {createGoogleProvider, createEsriProvider, createThunderforestProvider, googleViewport, raiseBasemapLabels, paintHistory, fitHistoryBounds, MAPS, MAP_GROUPS, MAP_ORDER} from '../js/maps.mjs';
 
 const bounds = (west = 13, east = 14, south = 52, north = 53) => ({getWest: () => west, getEast: () => east, getSouth: () => south, getNorth: () => north});
 const map = {getBounds: () => bounds(), getZoom: () => 10.5};
@@ -85,15 +85,13 @@ test('all history modes stay above vector roads and bridges while interleaved la
   assert.deepEqual(layers.map(layer => layer.id), ['background', 'building', 'highway_major_inner', 'bridge', 'boundary', ...history, 'water_name', 'road_oneway', 'city-label']);
 });
 
-test('raster label overlays remain above history and maps without labels need no anchor', () => {
-  for (const layers of [[], [{id: 'basemap', type: 'raster'}], [{id: 'basemap', type: 'raster'}, {id: 'basemap-labels', type: 'raster'}]]) {
+test('raster and empty map styles need no label anchor', () => {
+  for (const layers of [[], [{id: 'basemap', type: 'raster'}]]) {
     const anchor = raiseBasemapLabels({
       getStyle: () => ({layers}),
       moveLayer(id) { layers.push(...layers.splice(layers.findIndex(layer => layer.id === id), 1)); },
     });
-    layers.splice(anchor ? layers.findIndex(layer => layer.id === anchor) : layers.length, 0, {id: 'history-heat'});
-    assert.equal(layers.at(anchor ? -2 : -1).id, 'history-heat');
-    if (anchor) assert.equal(layers.at(-1).id, 'basemap-labels');
+    assert.equal(anchor, undefined);
   }
 });
 
@@ -176,53 +174,9 @@ test('Yandex tile requests are paced, cancellable and return cache headers', asy
   assert.equal(starts.length, 4);
 });
 
-test('Azure renders the documented road, imagery and relief tilesets with matching attribution', async () => {
-  const requests = [];
-  for (const [type, tileset, maxzoom] of [['road', 'microsoft.base.road', 22], ['dark', 'microsoft.base.darkgrey', 22], ['satellite', 'microsoft.imagery', 19], ['relief', 'microsoft.terra.main', 6]]) {
-    const provider = createAzureProvider('test-key', type, async url => { requests.push(new URL(url)); return ok({copyrights: ['<a data-azure-maps-attribution-tileset="example">&copy;2026 Example &amp; data</a>']}); });
-    const style = await provider.style(map), source = style.sources.basemap;
-    const tileSize = type === 'relief' ? 512 : 256;
-    assert.match(source.tiles[0], /api-version=2024-04-01/); assert.ok(source.tiles[0].includes(`tileSize=${tileSize}`));
-    assert.equal(source.tileSize, tileSize);
-    assert.ok(source.tiles[0].includes(`tilesetId=${tileset}`)); assert.equal(source.maxzoom, maxzoom);
-    assert.match(style.metadata.providerAttribution, /©2026 Example &amp; data/);
-    assert.equal(requests.at(-1).searchParams.get('tilesetId'), tileset);
-    assert.equal(requests.at(-1).searchParams.get('zoom'), String(Math.min(maxzoom, 12)));
-  }
-});
-
-test('Azure hybrid combines imagery and road labels, and splits attribution at the dateline', async () => {
-  const requests = [], provider = createAzureProvider('test-key', 'hybrid', async url => { requests.push(new URL(url)); return ok({copyrights: ['© Example']}); });
-  const style = await provider.style({getBounds: () => bounds(170, 190), getZoom: () => 10});
-  assert.equal(requests.length, 4);
-  assert.deepEqual(requests.map(url => url.searchParams.get('bounds')), ['170,52,180,53', '-180,52,-170,53', '170,52,180,53', '-180,52,-170,53']);
-  assert.equal(style.layers.at(-1).id, 'basemap-labels'); assert.match(style.sources.labels.tiles[0], /microsoft.base.hybrid.road/);
-  assert.equal((style.metadata.providerAttribution.match(/© Example/g) ?? []).length, 1);
-});
-
-test('Azure rejects missing credits, escapes returned text and does not expose credentials in errors', async () => {
-  const failed = createAzureProvider('secret-test-key', 'road', async () => ({ok: false, status: 403}));
-  await assert.rejects(failed.style(map), error => /HTTP 403/.test(error.message) && !error.message.includes('secret-test-key'));
-  const missing = createAzureProvider('test-key', 'road', async () => ok({}));
-  await assert.rejects(missing.style(map), /required data attribution/);
-  const escaped = createAzureProvider('test-key', 'road', async () => ok({copyrights: ['<img src=x onerror=alert(1)>© "Example" & data']}));
-  const credit = await escaped.attribution(map);
-  assert.ok(!credit.includes('<img')); assert.match(credit, /© &quot;Example&quot; &amp; data/);
-  assert.throws(() => createAzureProvider('test-key', 'missing'), /Unknown Azure Maps style/);
-});
-
-test('Azure relief accepts empty contributor attribution and uses the 512px tile zoom', async () => {
-  let requestedZoom;
-  const provider = createAzureProvider('test-key', 'relief', async url => { requestedZoom = new URL(url).searchParams.get('zoom'); return ok({copyrights: []}); });
-  const style = await provider.style({...map, getZoom: () => 3.2});
-  assert.equal(requestedZoom, '3');
-  assert.ok(style.metadata.providerAttribution.endsWith(`>©${new Date().getUTCFullYear()} Microsoft Azure Maps</a>`));
-  assert.equal(style.sources.basemap.tileSize, 512);
-});
-
 test('map choices keep providers together in consistent order without unavailable or duplicate options', () => {
   assert.deepEqual(MAP_GROUPS.map(group => group.id), ['roads', 'terrain', 'satellite', 'hybrid', 'dark']);
-  const providerOrder = ['Google', 'Yandex', 'OpenStreetMap', 'Esri', 'Azure', 'Thunderforest', 'OpenFreeMap', 'OpenTopoMap', 'VersaTiles'];
+  const providerOrder = ['Google', 'Yandex', 'OpenStreetMap', 'Esri', 'Thunderforest', 'OpenFreeMap', 'OpenTopoMap', 'VersaTiles'];
   for (const group of MAP_GROUPS) {
     for (const key of group.maps) assert.equal(MAPS[key].group, group.id);
     const providers = group.maps.map(key => MAPS[key].provider).filter((name, i, all) => name !== all[i - 1]);
@@ -230,8 +184,8 @@ test('map choices keep providers together in consistent order without unavailabl
     assert.deepEqual(providers, [...providers].sort((a, b) => providerOrder.indexOf(a) - providerOrder.indexOf(b)), group.id);
   }
   assert.ok(MAP_GROUPS.find(group => group.id === 'terrain').maps.includes('google-terrain-dark'));
-  assert.deepEqual(MAP_GROUPS.find(group => group.id === 'satellite').maps, ['google-satellite', 'yandex-satellite', 'satellite', 'azure-satellite']);
-  assert.deepEqual(MAP_GROUPS.find(group => group.id === 'hybrid').maps, ['google-hybrid', 'yandex-hybrid', 'azure-hybrid']);
+  assert.deepEqual(MAP_GROUPS.find(group => group.id === 'satellite').maps, ['google-satellite', 'yandex-satellite', 'satellite']);
+  assert.deepEqual(MAP_GROUPS.find(group => group.id === 'hybrid').maps, ['google-hybrid', 'yandex-hybrid']);
   assert.equal(MAP_ORDER.length, Object.keys(MAPS).length); assert.equal(new Set(MAP_ORDER).size, MAP_ORDER.length);
   assert.equal(MAPS.satellite.name, 'Esri satellite');
   for (const key of MAP_ORDER) assert.ok(MAPS[key].provider);

@@ -170,11 +170,6 @@ select, input:not([type=range], [type=file]) { min-height: var(--tap); padding: 
   --image-land: #304f3d; --field-a: #59764b; --field-b: #466451; --field-c: #949073; --image-city: #616d6a; --image-roof: #a4aaa1; --image-water: #183c4b; --image-shore: #587663; --hybrid-road: #fff3b3;
 }
 .provider-openstreetmap { --map-land: #eee7dc; --map-block: #ded7d0; --map-park: #b7d7a9; --map-water: #abd4df; --map-road: #fffefb; --map-highway: #f8d7ac; --map-casing: #d59f9f; --map-label: #75695d; }
-.provider-azure {
-  --map-land: #edf0f1; --map-block: #d7dde0; --map-park: #cee5cf; --map-water: #92c8e3; --map-road: #fff; --map-highway: #f4bc79; --map-casing: #e5a362; --map-label: #5b6b7b;
-  --terrain-low: #e2decf; --terrain-mid: #bfc8af; --terrain-high: #c4b5a0; --terrain-peak: #eee4cd; --terrain-contour: #958574;
-  --image-land: #2d4847; --field-a: #627c68; --field-b: #3c6057; --field-c: #95a390; --image-city: #596d78; --image-roof: #a5b7be; --image-water: #173d63; --image-shore: #6a8995; --hybrid-road: #ffddb1;
-}
 .provider-esri {
   --map-land: #f0eee6; --map-block: #e2ded4; --map-park: #c5d7aa; --map-water: #abd3df; --map-road: #fff; --map-highway: #eac77e; --map-casing: #cbb78c; --map-label: #59616a;
   --terrain-low: #e5e6cc; --terrain-mid: #b8c99d; --terrain-high: #c6b59d; --terrain-peak: #f1e8d8; --terrain-contour: #a0947f;
@@ -183,7 +178,6 @@ select, input:not([type=range], [type=file]) { min-height: var(--tap); padding: 
 .provider-openfreemap { --map-land: #f8f4f0; --map-block: #dcd9d5; --map-park: #b0d59a; --map-water: #9ebdff; --map-highway: #fea; --map-casing: #e9ac77; }
 .style-bright { --map-block: #dfdbd7; --map-park: #c7dfa7; --map-water: #aecfe2; --map-highway: #fc8; --map-casing: #e9ac77; }
 .style-light { --map-land: #f2f3f0; --map-block: #eaeae5; --map-park: #dedfd6; --map-water: #c2c8ca; --map-highway: #fff; --map-casing: #d5d5d5; --map-label: #89918b; }
-.style-azure-dark { --map-land: #26313e; --map-block: #303e4d; --map-park: #324644; --map-water: #142a3e; --map-road: #536477; --map-highway: #9fadc4; --map-casing: #1d2837; --map-label: #cad3df; }
 .style-dark { --map-land: #0c0c0c; --map-block: #0a0a0a; --map-park: #202020; --map-water: #1b1b1d; --map-road: #303030; --map-highway: #181818; --map-casing: #3c3c3c; --map-label: #999; }
 .style-fiord { --map-land: #45516e; --map-block: #303757; --map-park: #3d505b; --map-water: #38435c; --map-road: #596683; --map-highway: #3b4359; --map-casing: #59678c; --map-label: #b7c9d7; }
 .style-yandex-map { --map-land: #f9f4e6; --map-block: #e9e2d2; --map-water: #9dcce7; --map-highway: #ffcc66; }

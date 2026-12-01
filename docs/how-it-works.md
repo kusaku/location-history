@@ -98,7 +98,7 @@ OpenTopoMap requires no key. Thunderforest styles use standard raster tiles with
 
 Provider keys in `js/map-config.mjs` are public browser keys. Restrict their APIs, origins and quotas in each provider's console, and keep provider attribution visible. Free allowances are not universal spending caps.
 
-Yandex’s roads, original roads, driving, transit and administrative tiles share the same paced loader. Esri styles, including light/dark hillshade, load directly from its Basemap Styles service with authenticated resources and data attribution; no Esri SDK or request interceptor is used. The Esri key allows basemaps only on `https://kusaku.su` and `http://localhost:8000`, expires on 2027-11-12, and pay-as-you-go is disabled. Azure’s additional night, light-gray and high-contrast styles require its Web SDK or undocumented style substitutions, so they are omitted.
+Yandex’s roads, original roads, driving, transit and administrative tiles share the same paced loader. Esri styles, including light/dark hillshade, load directly from its Basemap Styles service with authenticated resources and data attribution; no Esri SDK or request interceptor is used. The Esri key allows basemaps only on `https://kusaku.su` and `http://localhost:8000`, expires on 2027-11-12, and pay-as-you-go is disabled.
 
 ## Sample data
 

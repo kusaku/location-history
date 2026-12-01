@@ -1,4 +1,4 @@
-import {MAPS, MAP_GROUPS, MAP_ORDER, PALETTES, createYandexTileLoader, raiseBasemapLabels, paintHistory, fitHistoryBounds, accuracyCircle} from './maps.mjs?v=55';
+import {MAPS, MAP_GROUPS, MAP_ORDER, PALETTES, createYandexTileLoader, raiseBasemapLabels, paintHistory, fitHistoryBounds, accuracyCircle} from './maps.mjs?v=56';
 import {createPlaceHistory} from './place-history.mjs?v=50';
 import {createNativeMaps} from './native-maps.mjs?v=3';
 import {DAY, SPEED_STOPS, SPEED_UNKNOWN} from './data.mjs?v=46';
@@ -203,7 +203,7 @@ function setAttribution(html) {
   attributionControl = new mapLibrary.AttributionControl({compact: false, customAttribution: html});
   map.addControl(attributionControl, 'bottom-right');
 }
-// Google, Yandex and Azure credits depend on the area in view.
+// Google and Yandex credits depend on the area in view.
 async function refreshAttribution() {
   const key = state.basemap, provider = MAPS[key], request = ++attributionRequest, style = styleRequest;
   if (!provider.attribution) return;

@@ -1,17 +1,17 @@
-import {MAP_CONFIG} from './map-config.mjs?v=6';
+import {MAP_CONFIG} from './map-config.mjs?v=7';
 import {SPEED_STOPS, SPEED_UNKNOWN} from './data.mjs?v=46';
 
 // Keep every provider's attribution with its documented endpoint.
 const osm = '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>';
 const osmTiles = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const raster = (tiles, attribution, maxzoom = 19, tileSize = 256) => ({
+const raster = (tiles, attribution, maxzoom = 19) => ({
   version: 8,
-  sources: {basemap: {type: 'raster', tiles: [tiles], tileSize, maxzoom, attribution}},
+  sources: {basemap: {type: 'raster', tiles: [tiles], tileSize: 256, maxzoom, attribution}},
   layers: [{id: 'background', type: 'background', paint: {'background-color': '#dce3e5'}}, {id: 'basemap', type: 'raster', source: 'basemap'}],
 });
-async function attributedRaster(map, tiles, attribution, maxzoom, tileSize) {
+async function attributedRaster(map, tiles, attribution, maxzoom) {
   // Google attribution also refreshes its tile session, so fetch it first.
-  const credit = await attribution(map), style = raster(tiles()[0], '', maxzoom, tileSize);
+  const credit = await attribution(map), style = raster(tiles()[0], '', maxzoom);
   style.metadata = {providerAttribution: credit};
   return style;
 }
@@ -46,7 +46,7 @@ const escapeHTML = text => String(text).replace(/[&<>"']/g, character => ({'&': 
 export function raiseBasemapLabels(map) {
   // Some vector styles put water labels before roads and buildings. Move all
   // labels above the geometry before using the first label as the overlay anchor.
-  const labels = map.getStyle().layers.filter(layer => layer.type === 'symbol' || layer.id === 'basemap-labels');
+  const labels = map.getStyle().layers.filter(layer => layer.type === 'symbol');
   for (const {id} of labels) map.moveLayer(id);
   return labels[0]?.id;
 }
@@ -140,57 +140,6 @@ if (MAP_CONFIG.yandexJavaScriptApiKey) {
   MAPS['yandex-hybrid'] = nativeProvider('yandex', MAP_CONFIG.yandexJavaScriptApiKey, 'yandex#hybrid', 'Yandex hybrid', 'hybrid');
 }
 
-const AZURE_STYLES = {
-  road: {name: 'Azure Maps', group: 'roads', tileset: 'microsoft.base.road', maxzoom: 22},
-  dark: {name: 'Azure dark', group: 'dark', tileset: 'microsoft.base.darkgrey', maxzoom: 22},
-  satellite: {name: 'Azure satellite', group: 'satellite', tileset: 'microsoft.imagery', minzoom: 1, maxzoom: 19},
-  hybrid: {name: 'Azure hybrid', group: 'hybrid', tileset: 'microsoft.imagery', labels: 'microsoft.base.hybrid.road', minzoom: 1, maxzoom: 19},
-  relief: {name: 'Azure relief', group: 'terrain', detail: 'Shaded relief', tileset: 'microsoft.terra.main', maxzoom: 6, tileSize: 512},
-};
-export function createAzureProvider(apiKey, type = 'road', fetcher = globalThis.fetch) {
-  const spec = AZURE_STYLES[type];
-  if (!spec) throw new Error('Unknown Azure Maps style.');
-  const query = tileset => `api-version=2024-04-01&tilesetId=${tileset}&subscription-key=${encodeURIComponent(apiKey)}`;
-  const tileSize = spec.tileSize ?? 256;
-  const tile = tileset => `https://atlas.microsoft.com/map/tile?${query(tileset)}&tileSize=${tileSize}&language=en-US&view=Unified&zoom={z}&x={x}&y={y}`;
-  const tiles = () => [tile(spec.tileset)];
-  async function attribution(map) {
-    const v = googleViewport(map.getBounds(), map.getZoom());
-    const south = Math.max(-85.051129, v.south), north = Math.min(85.051129, v.north);
-    const boxes = v.west > v.east ? [[v.west, south, 180, north], [-180, south, v.east, north]] : [[v.west, south, v.east, north]];
-    const copyrights = new Set();
-    for (const tileset of [spec.tileset, spec.labels].filter(Boolean)) for (const box of boxes) {
-      const zoom = Math.max(spec.minzoom ?? 0, Math.min(spec.maxzoom, Math.round(map.getZoom() + (tileSize === 256 ? 1 : 0))));
-      const response = await fetcher(`https://atlas.microsoft.com/map/attribution?${query(tileset)}&zoom=${zoom}&bounds=${box.join(',')}`, {signal: AbortSignal.timeout(15000)});
-      if (!response.ok) throw new Error(`Azure Maps HTTP ${response.status}. Check account activation and browser access.`);
-      const data = await response.json();
-      if (!Array.isArray(data.copyrights) || !data.copyrights.every(text => typeof text === 'string' && text.trim())) throw new Error('Azure Maps did not return the required data attribution.');
-      // Keep readable credit text without inserting remote markup or URLs.
-      for (const text of data.copyrights) {
-        const credit = text.replace(/<[^>]*>/g, '').replace(/&copy;/g, '©').replace(/&amp;/g, '&').trim();
-        if (!credit) throw new Error('Azure Maps returned unreadable data attribution.');
-        copyrights.add(escapeHTML(credit));
-      }
-    }
-    // Relief can return an empty list; still show the Microsoft provider credit.
-    return [`<a href="https://www.microsoft.com/maps/product/terms.html">©${new Date().getUTCFullYear()} Microsoft Azure Maps</a>`, ...copyrights].join(' · ');
-  }
-  return {name: spec.name, group: spec.group, detail: spec.detail, provider: 'Azure', tiles, attribution,
-    async style(map) {
-      const style = await attributedRaster(map, tiles, attribution, spec.maxzoom, tileSize);
-      style.sources.basemap.minzoom = spec.minzoom ?? 0;
-      if (spec.labels) {
-        style.sources.labels = {type: 'raster', tiles: [tile(spec.labels)], tileSize: 256, maxzoom: 22};
-        style.layers.push({id: 'basemap-labels', type: 'raster', source: 'labels'});
-      }
-      return style;
-    },
-  };
-}
-if (MAP_CONFIG.azureMapsSubscriptionKey) for (const type of Object.keys(AZURE_STYLES)) {
-  MAPS[type === 'road' ? 'azure' : `azure-${type}`] = createAzureProvider(MAP_CONFIG.azureMapsSubscriptionKey, type);
-}
-
 const ESRI_STYLES = {
   streets: ['Streets', 'roads'], navigation: ['Navigation', 'roads'], 'light-gray': ['Light gray', 'roads'],
   topographic: ['Topographic', 'terrain'], outdoor: ['Outdoor', 'terrain'], terrain: ['Terrain', 'terrain'],
@@ -227,7 +176,7 @@ export function createEsriProvider(apiKey, type, fetcher = globalThis.fetch) {
 if (MAP_CONFIG.esriApiKey) for (const type of Object.keys(ESRI_STYLES)) MAPS[`esri-${type}`] = createEsriProvider(MAP_CONFIG.esriApiKey, type);
 
 // Each style owns its tab; insertion order keeps a provider's main styles first.
-const providers = ['Google', 'Yandex', 'OpenStreetMap', 'Esri', 'Azure', 'Thunderforest', 'OpenFreeMap', 'OpenTopoMap', 'VersaTiles'];
+const providers = ['Google', 'Yandex', 'OpenStreetMap', 'Esri', 'Thunderforest', 'OpenFreeMap', 'OpenTopoMap', 'VersaTiles'];
 const choices = Object.keys(MAPS).sort((a, b) => providers.indexOf(MAPS[a].provider) - providers.indexOf(MAPS[b].provider));
 export const MAP_GROUPS = [
   ['roads', 'Roads'], ['terrain', 'Terrain'], ['satellite', 'Satellite'], ['hybrid', 'Hybrid · satellite with labels'], ['dark', 'Dark'],
